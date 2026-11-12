@@ -59,7 +59,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private let launchWallpaper: Bool
     private let presentation = ScenePresentationController()
     private var simulator: TaskSimulator!
-    private var liveSource: CodexLiveTaskSource?
+    private var codexSource: CodexLiveTaskSource?
+    private var claudeSource: CodexLiveTaskSource?
+    private var liveOrigin: WorkplaceTaskOrigin = .codex
+    private var liveSource: CodexLiveTaskSource? { liveOrigin == .claude ? claudeSource : codexSource }
+    private var liveAgent: String { liveOrigin.agentName }
     private var usesLiveSource = true
     private var sourcePicker: NSSegmentedControl!
     private var sourceHint: NSTextField!
@@ -91,6 +95,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var currentAction: SceneAction?
     private let ambientMotion = AmbientEmployeeMotion()
     private var ambientActionsEnabled = false
+    private var actionButtons: [EmployeeAction: ActionButton] = [:]
+    private var walkMenuItem: NSMenuItem?
     private var actionStatusLabel: NSTextField!
     private var stopActionButton: ActionButton!
     private var agentControl: AgentControlInbox?
@@ -128,7 +134,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         var simulationSeed = restored
         // A live task must never become an editable, simulated copy after restart.
-        if restored.taskOrigin == .codex {
+        if restored.taskOrigin?.isLive == true {
             simulationSeed = .empty()
             simulationSeed.mode = restored.mode
             simulationSeed.preferredPosture = restored.preferredPosture
@@ -139,7 +145,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         simulator = TaskSimulator(snapshot: simulationSeed)
         simulator.tick()
         usesLiveSource = !launchDemo
-        liveSource = CodexLiveTaskSource(snapshot: restored)
+        liveOrigin = restored.taskOrigin == .claude ? .claude : .codex
+        codexSource = CodexLiveTaskSource(snapshot: restored)
+        claudeSource = CodexLiveTaskSource(snapshot: restored, observer: ClaudeSessionObserver(), origin: .claude)
         if launchDemo { simulator.setDemoRunning(true) }
         buildMenu()
         buildWindow()
@@ -154,9 +162,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             self.currentAction = nil
             self.update()
         }
-        liveSource?.onChange = { [weak self] in
-            guard let self = self, self.usesLiveSource else { return }
-            self.update()
+        for source in [codexSource, claudeSource] {
+            source?.onChange = { [weak self, weak source] in
+                guard let self = self, self.usesLiveSource, source === self.liveSource else { return }
+                self.update()
+            }
         }
         update()
         if usesLiveSource { liveSource?.start() }
@@ -235,12 +245,14 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         captureItem.keyEquivalentModifierMask = [.control, .option, .command]
         captureItem.target = self
         viewMenu.addItem(withTitle: "进入全屏", action: #selector(toggleFullScreen), keyEquivalent: "f").target = self
-        viewMenu.addItem(withTitle: "屏幕场景与天气…", action: #selector(openSceneSettings), keyEquivalent: ",").target = self
+        viewMenu.addItem(withTitle: "屏幕场景与环境…", action: #selector(openSceneSettings), keyEquivalent: ",").target = self
         let wallpaperItem = viewMenu.addItem(withTitle: "设为桌面背景", action: #selector(toggleWallpaper), keyEquivalent: "")
         wallpaperItem.target = self
         wallpaperMenuItems.append(wallpaperItem)
         viewMenu.addItem(.separator())
-        viewMenu.addItem(withTitle: "溜达一圈", action: #selector(takeWalk), keyEquivalent: "").target = self
+        let walk = viewMenu.addItem(withTitle: "溜达一圈", action: #selector(takeWalk), keyEquivalent: "")
+        walk.target = self
+        walkMenuItem = walk
         viewMenu.addItem(withTitle: "安装系统屏保…", action: #selector(installScreenSaver), keyEquivalent: "").target = self
         viewMenu.addItem(withTitle: "打开壁纸与屏保设置", action: #selector(openScreenSaverSettings), keyEquivalent: "").target = self
         viewItem.submenu = viewMenu
@@ -328,10 +340,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sourceGroup.orientation = .vertical
         sourceGroup.alignment = .leading
         sourceGroup.spacing = 6
-        sourcePicker = NSSegmentedControl(labels: ["Codex 实时", "模拟"], trackingMode: .selectOne, target: self, action: #selector(sourceChanged))
+        sourcePicker = NSSegmentedControl(labels: ["Codex", "Claude", "模拟"], trackingMode: .selectOne, target: self, action: #selector(sourceChanged))
         sourcePicker.segmentStyle = .rounded
-        sourcePicker.setWidth(116, forSegment: 0)
-        sourcePicker.setWidth(86, forSegment: 1)
+        sourcePicker.setWidth(70, forSegment: 0)
+        sourcePicker.setWidth(70, forSegment: 1)
+        sourcePicker.setWidth(62, forSegment: 2)
         sourcePicker.setAccessibilityLabel("任务来源")
         sourceGroup.addArrangedSubview(sourcePicker)
         sourceHint = label("基础三屏，随任务扩展。", size: 11, color: AppPalette.secondary)
@@ -402,6 +415,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                 button.setAccessibilityLabel(kind.title)
                 button.toolTip = "播放\(kind.title)动作，结束后恢复原状态"
                 gestureButtons.append(button)
+                actionButtons[kind] = button
                 row.addArrangedSubview(button)
             }
             actions.addArrangedSubview(row)
@@ -495,7 +509,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let demo = menu.addItem(withTitle: "播放 / 停止演示", action: #selector(toggleDemo), keyEquivalent: "")
         demo.target = self
         menu.addItem(withTitle: "使用 Codex 实时任务", action: #selector(useLiveTasks), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "屏幕场景与天气…", action: #selector(openSceneSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "使用 Claude 实时任务", action: #selector(useClaudeTasks), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "屏幕场景与环境…", action: #selector(openSceneSettings), keyEquivalent: "").target = self
         let settings = menu.addItem(withTitle: "壁纸与屏保设置", action: #selector(openScreenSaverSettings), keyEquivalent: "")
         settings.target = self
         let immersive = menu.addItem(withTitle: "进入沉浸全屏", action: #selector(toggleFullScreen), keyEquivalent: "")
@@ -612,23 +627,47 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         presentation.update(snapshot)
         sceneSettings.update(snapshot: snapshot)
         let pendingCount = snapshot.pendingNotes?.count ?? 0
-        notesButton?.title = "门外待办 \(pendingCount)" + (notesError == nil ? "" : " !")
+        let theme = world.theme
+        let underwater = theme == .underwater
+        let notesTitle = theme.notesTitle
+        notesButton?.title = "\(notesTitle) \(pendingCount)" + (notesError == nil ? "" : " !")
         notesButton?.toolTip = notesError ?? (quickNoteHotKey.isRegistered
             ? "\(QuickNoteHotKey.displayShortcut) 快速记录 · ⌘↩ 添加访客"
             : "全局快捷键被占用或无法注册；请用 ⌘2 打开待办，⌘↩ 添加")
-        for item in notesMenuItems { item.title = "门外待办（\(pendingCount)）" }
+        for item in notesMenuItems { item.title = "\(notesTitle)（\(pendingCount)）" }
         notesPanel.update(snapshot: snapshot, error: notesError, canUndo: notesInbox?.canUndo ?? false)
-        let modes: [EmployeeMode] = [.automatic, .sitting, .slacking, .standing]
-        modePicker.selectedSegment = modes.firstIndex(of: snapshot.mode) ?? 0
-        sourcePicker.selectedSegment = usesLiveSource ? 0 : 1
-        sourceHint.stringValue = usesLiveSource ? (liveSource?.connectionMessage ?? "正在连接 Codex…") : "基础三屏，随任务扩展。\n模拟任务仅用于查看效果。"
+        let modes = modeChoices
+        if modePicker.segmentCount != modes.count { modePicker.segmentCount = modes.count }
+        for (index, mode) in modes.enumerated() where modePicker.label(forSegment: index) != mode.1 {
+            modePicker.setLabel(mode.1, forSegment: index)
+            modePicker.setWidth(!underwater && index == 0 ? 58 : 90, forSegment: index)
+        }
+        modePicker.selectedSegment = modes.firstIndex { $0.0 == snapshot.mode } ?? 0
+        for (action, button) in actionButtons {
+            let title = theme.title(for: action)
+            guard button.title != title else { continue }
+            button.title = title
+            button.setAccessibilityLabel(title)
+            button.toolTip = "播放\(title)动作，结束后恢复原状态"
+            if action == .coffee || action == .playWithCat {
+                let symbol = underwater ? (action == .coffee ? "bubbles.and.sparkles.fill" : "heart.fill")
+                    : (action == .coffee ? "cup.and.saucer.fill" : "cat.fill")
+                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            }
+        }
+        walkMenuItem?.title = theme.title(for: EmployeeAction.walk)
+        sourcePicker.selectedSegment = usesLiveSource ? (liveOrigin == .claude ? 1 : 0) : 2
+        let demoHint = underwater ? "任务会显示在水中的潜水艇上。\n模拟任务仅用于查看效果。"
+            : "基础三屏，随任务扩展。\n模拟任务仅用于查看效果。"
+        sourceHint.stringValue = usesLiveSource ? (liveSource?.connectionMessage ?? "正在连接 \(liveAgent)…") : demoHint
         sourceHint.toolTip = sourceHint.stringValue
-        sourceFootnote.stringValue = usesLiveSource ? "本机与开发机 · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
-        sourceMenuTitle?.title = usesLiveSource ? "虚拟工位 · Codex 实时" : "虚拟工位 · 模拟任务"
+        sourceFootnote.stringValue = usesLiveSource ? "\(liveOrigin == .claude ? "本机 Claude Code" : "本机与开发机") · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
+        sourceMenuTitle?.title = usesLiveSource ? "虚拟工位 · \(liveAgent) 实时" : "虚拟工位 · 模拟任务"
         if usesLiveSource {
             let total = liveSource?.totalSessionCount ?? snapshot.tasks.count
-            taskCount.stringValue = total > snapshot.tasks.count ? "会话  \(snapshot.tasks.count) / \(total) · 显示前六" : "Codex  \(total) 个会话"
-            taskCount.toolTip = "按真实会话同步；最多同时显示六块任务屏。"
+            taskCount.stringValue = total > snapshot.tasks.count ? "会话  \(snapshot.tasks.count) / \(total) · 显示前六" : "\(liveAgent)  \(total) 个会话"
+            taskCount.toolTip = underwater ? "按真实会话同步，最多同时显示六艘任务潜水艇。"
+                : "按真实会话同步；最多同时显示六块任务屏。"
         } else {
             taskCount.stringValue = "会话  \(snapshot.tasks.count) / 6"
             taskCount.toolTip = nil
@@ -644,15 +683,16 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         gestureButtons.forEach { $0.isEnabled = !agentOwned }
         modePicker.isEnabled = !agentOwned
         actionStatusLabel.stringValue = agentOwned ? "Agent 接管 · 本地关节与表情控制"
-            : snapshot.action.map { "正在\($0.kind.title)" } ?? "自动模式下偶尔起身溜达"
+            : snapshot.action.map { "正在\(theme.title(for: $0.kind))" }
+            ?? (underwater ? "当前状态 · \(modes[modePicker.selectedSegment].1)" : "自动模式下偶尔起身溜达")
         actionStatusLabel.toolTip = agentOwned ? agentControl?.lastError ?? "Agent 可控制关节、朝向与表情；切回自动演出可立即收回控制。" : nil
         actionStatusLabel.textColor = snapshot.action == nil ? AppPalette.secondary : AppPalette.green
         stopActionButton.isHidden = snapshot.action == nil
         switch snapshot.resolvedActivity() {
         case .working: activityLabel.stringValue = "● 分身正在替你打工"; activityLabel.textColor = AppPalette.green
         case .waiting: activityLabel.stringValue = "◷ 等你回来处理一下"; activityLabel.textColor = AppPalette.waiting
-        case .resting: activityLabel.stringValue = "☕ 现在是摸鱼时间"; activityLabel.textColor = AppPalette.secondary
-        case .offline: activityLabel.stringValue = "○ 工位暂时离线"; activityLabel.textColor = AppPalette.secondary
+        case .resting: activityLabel.stringValue = underwater ? "◌ 正在浅海潜水" : "☕ 现在是摸鱼时间"; activityLabel.textColor = AppPalette.secondary
+        case .offline: activityLabel.stringValue = underwater ? "○ 任务同步已暂停" : "○ 工位暂时离线"; activityLabel.textColor = AppPalette.secondary
         }
         if agentOwned {
             activityLabel.stringValue = "● 人物由本地 Agent 控制"
@@ -676,7 +716,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             previousSourceConnected = connected
             hasBuiltTasks = true
         }
-        syncLabel.stringValue = usesLiveSource ? ((liveSource?.isConnected ?? false) ? "● Codex 实时" : "○ Codex 未连接") : "● 模拟任务"
+        syncLabel.stringValue = usesLiveSource ? ((liveSource?.isConnected ?? false) ? "● \(liveAgent) 实时" : "○ \(liveAgent) 未连接") : "● 模拟任务"
         syncLabel.textColor = usesLiveSource && !(liveSource?.isConnected ?? false) ? AppPalette.secondary : AppPalette.green
         syncLabel.toolTip = (usesLiveSource ? "\(liveSource?.connectionMessage ?? "正在连接")\n" : "") + "状态文件：\(stateURL.path)"
         guard persist else { return }
@@ -694,7 +734,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// Exercises the production view hierarchy without ordering a window on screen,
     /// starting the simulator timer, touching the state file, or creating a status item.
     func renderInterface(output: URL?, size: NSSize, taskCount: Int, mode: EmployeeMode,
-                         action: EmployeeAction? = nil, actionTime: TimeInterval = 0, agentPose: AgentPose? = nil) throws -> String {
+                         action: EmployeeAction? = nil, actionTime: TimeInterval = 0,
+                         theme: WorkplaceTheme = .cabin, agentPose: AgentPose? = nil) throws -> String {
+        world.theme = theme
         usesLiveSource = false
         if let agentPose {
             agentControl = AgentControlInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Agent-Preview-\(UUID().uuidString)"),
@@ -772,7 +814,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         for child in taskList.arrangedSubviews { taskList.removeArrangedSubview(child); child.removeFromSuperview() }
         if tasks.isEmpty {
-            let emptyText = usesLiveSource ? ((liveSource?.isConnected ?? false) ? "当前没有运行中的会话。\nCodex 开始工作后会自动出现。" : "正在等候 Codex 状态。\n连接后会自动显示真实任务。") : "工位很安静。\n添加任务，在屏幕上查看进展。"
+            let emptyText = usesLiveSource ? ((liveSource?.isConnected ?? false) ? "当前没有运行中的会话。\n\(liveAgent) 开始工作后会自动出现。" : "正在等候 \(liveAgent) 状态。\n连接后会自动显示真实任务。") : "工位很安静。\n添加任务，在屏幕上查看进展。"
             let empty = label(emptyText, size: 11, color: AppPalette.secondary)
             empty.maximumNumberOfLines = 3
             empty.widthAnchor.constraint(equalToConstant: 210).isActive = true
@@ -812,7 +854,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                 let status = label(text, size: 11, color: color)
                 status.lineBreakMode = .byTruncatingTail
                 status.widthAnchor.constraint(equalToConstant: 212).isActive = true
-                status.toolTip = "来源：\(task.sourceLabel)\n真实状态由 Codex 同步，在 Codex 会话中处理。"
+                status.toolTip = "来源：\(task.sourceLabel)\n真实状态由 \(liveAgent) 同步，在 \(liveAgent) 会话中处理。"
                 block.addArrangedSubview(status)
                 if connected, let details = task.executionDetails {
                     if task.status == .running, details.phase == .tool, let tool = details.toolName {
@@ -876,25 +918,39 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         update()
     }
 
+    private var modeChoices: [(EmployeeMode, String)] {
+        if world.theme == .underwater { return [(.sitting, "漂浮"), (.standing, "巡游"), (.slacking, "划水")] }
+        return [(.automatic, "自动"), (.sitting, "坐着打工"), (.slacking, "摸鱼"), (.standing, "站着打工")]
+    }
+
     @objc private func modeChanged() {
         guard agentControl?.mode != .agent else { return }
-        let modes: [EmployeeMode] = [.automatic, .sitting, .slacking, .standing]
+        let modes = modeChoices
         guard modes.indices.contains(modePicker.selectedSegment) else { return }
         currentAction = nil
         ambientMotion.reset()
-        let mode = modes[modePicker.selectedSegment]
+        let mode = modes[modePicker.selectedSegment].0
         if usesLiveSource { liveSource?.setMode(mode, at: Date()); update() }
         else { mutate { $0.setMode(mode) } }
     }
 
-    @objc private func sourceChanged() { selectSource(live: sourcePicker.selectedSegment == 0) }
-    @objc private func useLiveTasks() { selectSource(live: true) }
+    @objc private func sourceChanged() {
+        let segment = sourcePicker.selectedSegment
+        if segment == 2 { selectSource(live: false) }
+        else { selectSource(live: true, origin: segment == 1 ? .claude : .codex) }
+    }
+    @objc private func useLiveTasks() { selectSource(live: true, origin: .codex) }
+    @objc private func useClaudeTasks() { selectSource(live: true, origin: .claude) }
 
-    private func selectSource(live: Bool) {
-        guard live != usesLiveSource else { return }
+    private func selectSource(live: Bool, origin: WorkplaceTaskOrigin? = nil) {
+        let target = origin ?? liveOrigin
+        guard live != usesLiveSource || (live && target != liveOrigin) else { return }
         let preferences = currentSnapshot
         simulator.setDemoRunning(false)
+        // Only one live observer runs at a time.
+        if usesLiveSource { liveSource?.stop() }
         usesLiveSource = live
+        liveOrigin = target
         hasBuiltTasks = false
         if live {
             if preferences.mode == .automatic {
@@ -903,7 +959,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             liveSource?.setMode(preferences.mode, at: Date())
             liveSource?.start()
         } else {
-            liveSource?.stop()
             if preferences.mode == .automatic {
                 simulator.setMode(preferences.preferredPosture == .standing ? .standing : .sitting)
             }
@@ -1009,7 +1064,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     @objc private func showAbout() {
         let alert = NSAlert()
         alert.messageText = "虚拟工位 0.10.0"
-        alert.informativeText = "把任务交给工位里的自己。\n\nCodex 实时任务与模拟演示可切换。\n实时模式只读同步本机与已连接开发机的会话，未知进度不显示百分比。\n支持独立窗口、桌面背景和 macOS 系统屏保。"
+        alert.informativeText = "把任务交给工位里的自己。\n\nCodex、Claude Code 实时任务与模拟演示可切换。\n实时模式只读同步本机与已连接开发机的会话，未知进度不显示百分比。\n支持独立窗口、桌面背景和 macOS 系统屏保。"
         alert.addButton(withTitle: "继续上班")
         alert.runModal()
     }

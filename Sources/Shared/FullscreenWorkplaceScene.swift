@@ -9,13 +9,6 @@ enum FullscreenWorkplaceScene {
     private static let paper = tint(0xF5DBA6)
     private static let glow = tint(0xC4E4D2)
     private static let waitingGlow = tint(0x8FBFEA)
-    private static let dateFormat: DateFormatter = {
-        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEEE"; return f
-    }()
-    private static let timeFormat: DateFormatter = {
-        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "HH:mm"; return f
-    }()
-
     /// The approved room has three permanent displays. Extra sessions add the
     /// upper row, while vacant desk displays keep useful overview information.
     static func displaySlots(for frame: SceneFrame) -> [Int] {
@@ -27,12 +20,12 @@ enum FullscreenWorkplaceScene {
                      actionBlend: CGFloat = 0, reduceMotion: Bool = false, now: Date = Date(),
                      viewport: WorldViewport = .companion(for: .room), worldBounds: CGRect? = nil) {
         c.interpolationQuality = .none
+        let world = snapshot.world ?? SceneWorld()
         if let bg = RoomAssets.background { c.draw(bg, in: CGRect(origin: .zero, size: size)) }
         else { fallbackRoom(c) }
         if let rug = RoomAssets.rugPatch {
             c.draw(rug, in: CGRect(x: 500, y: 55, width: 220, height: 135))
         }
-        let world = snapshot.world ?? SceneWorld()
         let nightBlend = world.environment(at: now).darkness
         if let night = RoomAssets.nightBackground, nightBlend > 0 {
             c.saveGState(); c.setAlpha(CGFloat(nightBlend))
@@ -214,6 +207,7 @@ enum FullscreenWorkplaceScene {
     }
 
     private static func monitor(_ c: CGContext, task: WorkplaceTask, snapshot: SceneSnapshot, rise: CGFloat, time: TimeInterval) {
+        let live = snapshot.taskOrigin?.isLive == true, agent = snapshot.taskOrigin?.agentName ?? "Codex"
         let r = monitorShell(c, slot: task.slot, rise: rise)
         let upper = task.slot >= 3
         let fresh = snapshot.isFresh()
@@ -224,7 +218,7 @@ enum FullscreenWorkplaceScene {
         label(String(format: "会话 %02d", task.slot + 1), at: CGPoint(x: r.minX + 29, y: r.maxY - 34), size: 11, color: glow, weight: .medium, width: 80)
         label(status, at: CGPoint(x: r.maxX - 84, y: r.maxY - 34), size: 11, color: statusColor, weight: .medium, width: 73)
         label(task.title, at: CGPoint(x: r.minX + 15, y: r.maxY - 72), size: upper ? 15 : 18, color: tint(0xE1EACB), weight: .semibold, width: r.width - 30)
-        if snapshot.taskOrigin == .codex {
+        if live {
             executionContent(c, task: task, snapshot: snapshot, screen: r, upper: upper, fresh: fresh, accent: statusColor)
             block(c, CGRect(x: r.maxX - 11, y: r.minY + 3, width: 3, height: 3), statusColor)
             return
@@ -251,7 +245,7 @@ enum FullscreenWorkplaceScene {
             else if let started = task.startedAt {
                 let seconds = max(0, Int(snapshot.updatedAt.timeIntervalSince(started)))
                 elapsed = String(format: "已运行 %02d:%02d", seconds / 60, seconds % 60)
-            } else { elapsed = snapshot.taskOrigin == .codex ? "Codex 实时会话" : "模拟 Codex 会话" }
+            } else { elapsed = live ? "\(agent) 实时会话" : "模拟 Codex 会话" }
             label(elapsed, at: CGPoint(x: r.minX + 15, y: r.minY + 15), size: 10, color: tint(0x7F9E8D), width: r.width - 30)
         }
         block(c, CGRect(x: r.maxX - 11, y: r.minY + 3, width: 3, height: 3), statusColor)
@@ -262,15 +256,16 @@ enum FullscreenWorkplaceScene {
     private static func executionContent(_ c: CGContext, task: WorkplaceTask, snapshot: SceneSnapshot,
                                          screen r: CGRect, upper: Bool, fresh: Bool, accent: NSColor) {
         let details = task.executionDetails
+        let agent = snapshot.taskOrigin?.agentName ?? "Codex"
         let action: String
         if !fresh { action = "状态未知 · 已断开连接" }
         else if task.status == .running, details?.phase == .tool, let tool = details?.toolName {
             action = "工具 · \(tool)"
         } else {
             switch task.status {
-            case .running: action = details?.phase == .thinking ? "Codex 正在思考" : "Codex 正在执行任务"
-            case .waiting: action = "等待你在 Codex 中确认"
-            case .failed: action = "需要你在 Codex 中处理"
+            case .running: action = details?.phase == .thinking ? "\(agent) 正在思考" : "\(agent) 正在执行任务"
+            case .waiting: action = "等待你在 \(agent) 中确认"
+            case .failed: action = "需要你在 \(agent) 中处理"
             case .completed: action = "本轮任务已完成"
             case .idle: action = "等待下一项指令"
             }
@@ -306,6 +301,7 @@ enum FullscreenWorkplaceScene {
     }
 
     private static func overviewMonitor(_ c: CGContext, slot: Int, snapshot: SceneSnapshot, rise: CGFloat) {
+        let live = snapshot.taskOrigin?.isLive == true, agent = snapshot.taskOrigin?.agentName ?? "Codex"
         let r = monitorShell(c, slot: slot, rise: rise)
         let fresh = snapshot.isFresh()
         let accent = fresh ? tint(0x89C6A1) : tint(0x95A18E)
@@ -318,8 +314,8 @@ enum FullscreenWorkplaceScene {
         } else if slot == 1 {
             let tasks = snapshot.tasks.sorted { $0.slot < $1.slot }
             if tasks.isEmpty {
-                label(snapshot.taskOrigin == .codex ? "暂无运行会话" : "暂无会话", at: CGPoint(x: r.minX + 15, y: r.maxY - 76), size: 18, color: accent, width: r.width - 30)
-                label(snapshot.taskOrigin == .codex ? "Codex 开工后在这里同步" : "添加任务后，屏幕会亮起进展", at: CGPoint(x: r.minX + 15, y: r.minY + 43), size: 11, color: tint(0xA6BDA4), width: r.width - 30)
+                label(live ? "暂无运行会话" : "暂无会话", at: CGPoint(x: r.minX + 15, y: r.maxY - 76), size: 18, color: accent, width: r.width - 30)
+                label(live ? "\(agent) 开工后在这里同步" : "添加任务后，屏幕会亮起进展", at: CGPoint(x: r.minX + 15, y: r.minY + 43), size: 11, color: tint(0xA6BDA4), width: r.width - 30)
             } else {
                 for (index, task) in tasks.prefix(3).enumerated() {
                     let y = r.maxY - 74 - CGFloat(index) * 27
@@ -339,7 +335,7 @@ enum FullscreenWorkplaceScene {
             }
         } else {
             label("工位待机", at: CGPoint(x: r.minX + 15, y: r.maxY - 77), size: 20, color: accent, weight: .medium, width: r.width - 30)
-            label(snapshot.taskOrigin == .codex ? "等待 Codex 的真实任务" : "添加会话后，在这里显示任务", at: CGPoint(x: r.minX + 15, y: r.minY + 43), size: 12, color: tint(0xA6BDA4), width: r.width - 30)
+            label(live ? "等待 \(agent) 的真实任务" : "添加会话后，在这里显示任务", at: CGPoint(x: r.minX + 15, y: r.minY + 43), size: 12, color: tint(0xA6BDA4), width: r.width - 30)
         }
         block(c, CGRect(x: r.maxX - 11, y: r.minY + 3, width: 3, height: 3), accent)
     }
@@ -443,7 +439,7 @@ enum FullscreenWorkplaceScene {
     }
 
     private static func wallBoard(_ c: CGContext, snapshot: SceneSnapshot) {
-        let now = Date(), online = snapshot.isFresh(at: now)
+        let now = Date()
         c.saveGState()
         if RoomAssets.usesFlatForeground { c.translateBy(x: 45, y: 0) }
         // All content is anchored to the painted board's inner paper area.
@@ -453,20 +449,14 @@ enum FullscreenWorkplaceScene {
         boardText("今日进展", in: c, rect: CGRect(x: 1240, y: 832, width: 166, height: 31),
                   size: 22, weight: .semibold, alignment: .center)
         block(c, CGRect(x: 1245, y: 826, width: 155, height: 1), tint(0xAD783C, alpha: 0.4))
-        let completed = snapshot.summaryDay.map { Calendar.current.isDate($0, inSameDayAs: now) } == true
-            ? (snapshot.completedToday ?? 0) : 0
-        let entries: [(String, Int, NSColor)] = [
-            ("工作中", online ? snapshot.tasks.filter { $0.status == .running }.count : 0, tint(0x419F61)),
-            ("等待确认", snapshot.tasks.filter { $0.status == .waiting }.count, tint(0x3D6FA2)),
-            ("需处理", snapshot.tasks.filter { $0.status == .failed }.count, tint(0xB95736)),
-            ("已完成", completed, tint(0x5D8760))
-        ]
+        let entries = SceneReadouts.todayProgress(snapshot, at: now)
+        let colors = [tint(0x419F61), tint(0x3D6FA2), tint(0xB95736), tint(0x5D8760)]
         for (index, entry) in entries.enumerated() {
             let centerY: CGFloat = 806 - CGFloat(index) * 30
             let rowInk = index == 1 ? tint(0x284D78) : ink
-            block(c, CGRect(x: 1245, y: centerY - 4, width: 9, height: 9), entry.2)
-            boardText(entry.0, in: c, rect: CGRect(x: 1263, y: centerY - 13, width: 104, height: 26), size: 16, color: rowInk)
-            boardText(String(entry.1), in: c, rect: CGRect(x: 1370, y: centerY - 13, width: 30, height: 26),
+            block(c, CGRect(x: 1245, y: centerY - 4, width: 9, height: 9), colors[index])
+            boardText(entry.label, in: c, rect: CGRect(x: 1263, y: centerY - 13, width: 104, height: 26), size: 16, color: rowInk)
+            boardText(String(entry.count), in: c, rect: CGRect(x: 1370, y: centerY - 13, width: 30, height: 26),
                       size: 18, color: rowInk, weight: .medium, alignment: .right)
         }
         c.restoreGState()
@@ -511,24 +501,25 @@ enum FullscreenWorkplaceScene {
         if width < 125 {
             let components = Calendar.current.dateComponents([.month, .day], from: now)
             dateText = "\(components.month ?? 1)月\(components.day ?? 1)日"
-        } else { dateText = dateFormat.string(from: now) }
+        } else { dateText = SceneReadouts.dateText(at: now) }
         boardText(dateText, in: c, rect: CGRect(x:content.minX,y:854,width:width,height:23),
                   size: width < 125 ? 11 : 14)
-        boardText(timeFormat.string(from: now), in: c,
+        boardText(SceneReadouts.timeText(at: now), in: c,
                   rect: CGRect(x:content.minX,y:828,width:width,height:36), size:33, weight:.semibold)
     }
     private static func statusPlaque(_ c: CGContext, snapshot: SceneSnapshot, actionTitle: String? = nil) {
+        let live = snapshot.taskOrigin?.isLive == true, agent = snapshot.taskOrigin?.agentName ?? "Codex"
         let r = CGRect(x: 585, y: 32, width: 516, height: 35)
         panel(c, r, edge: tint(0x54371F, alpha: 0.8), fill: tint(0xE9C180, alpha: 0.94), border: 3)
         let status: String
         if snapshot.employeeControlMode == .agent { status = "Agent 接管 · 关节和表情由本地指令控制" }
         else if let title = actionTitle { status = "\(title) · 小憩片刻，任务状态照常同步" }
-        else if !snapshot.isFresh() { status = snapshot.taskOrigin == .codex ? "Codex 未连接 · 分身休息中" : "工位离线 · 分身休息中" }
+        else if !snapshot.isFresh() { status = live ? "\(agent) 未连接 · 分身休息中" : "工位离线 · 分身休息中" }
         else if snapshot.demoRunning { status = "模拟演示 · 每 60 秒循环 · 菜单栏可返回控制台" }
-        else if snapshot.taskOrigin == .codex {
+        else if live {
             let total = snapshot.totalSessionCount ?? snapshot.tasks.count
             let overflow = total > 6 ? " · 展示前 6 个" : ""
-            status = "Codex · \(total) 个会话\(overflow) · \(snapshot.resolvedPose() == .slacking ? "休息中" : snapshot.resolvedPose() == .standing ? "站着打工" : "坐着打工")"
+            status = "\(agent) · \(total) 个会话\(overflow) · \(snapshot.resolvedPose() == .slacking ? "休息中" : snapshot.resolvedPose() == .standing ? "站着打工" : "坐着打工")"
         }
         else if snapshot.resolvedPose() == .slacking { status = "摸鱼时间 · 分身正在床上睡觉" }
         else { status = "模拟 Codex · \(snapshot.tasks.count) 个会话 · \(snapshot.resolvedPose() == .standing ? "站着打工" : "坐着打工")" }
