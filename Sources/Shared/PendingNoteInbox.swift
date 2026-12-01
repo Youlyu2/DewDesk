@@ -7,10 +7,44 @@ final class PendingNoteInbox {
     private(set) var notes: [PendingNote] = []
     private(set) var loadError: String?
     private var lastRemoved: PendingNote?
-    var canUndo: Bool { lastRemoved != nil && notes.count < PendingNote.maximumCount && loadError == nil }
+    var canUndo: Bool { lastRemoved != nil && loadError == nil }
+
+    private var lastSeenStamp: FileStamp?
+
+    /// External writers (e.g. a Lark watcher agent) replace the file atomically;
+    /// mtime + size + inode is enough to notice that without re-decoding every tick.
+    private struct FileStamp: Equatable { let modified: Date?; let size: Int?; let inode: UInt64? }
+
+    private func currentStamp() -> FileStamp? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: store.url.path) else { return nil }
+        return FileStamp(modified: attributes[.modificationDate] as? Date,
+                         size: (attributes[.size] as? NSNumber)?.intValue,
+                         inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value)
+    }
+
+    /// Pick up notes written by other local processes. Returns true when the
+    /// visible list changed. A damaged external write keeps the last good list
+    /// and surfaces an error instead of discarding notes.
+    @discardableResult
+    func reloadIfChanged() -> Bool {
+        let stamp = currentStamp()
+        guard stamp != lastSeenStamp else { return false }
+        lastSeenStamp = stamp
+        do {
+            let next = try store.read()
+            loadError = nil
+            guard next != notes else { return false }
+            notes = next
+            return true
+        } catch {
+            loadError = "无法读取门外待办，原文件已保留：\(store.url.path)\n\(error.localizedDescription)"
+            return false
+        }
+    }
 
     init(store: PendingNoteStore, fallback: [PendingNote] = []) {
         self.store = store
+        lastSeenStamp = currentStamp()
         do {
             notes = try store.read()
         } catch {
@@ -28,6 +62,7 @@ final class PendingNoteInbox {
         let note = PendingNote(text: text, createdAt: date, slot: availableSlot(in: next))
         next.append(note)
         try store.write(next)
+        lastSeenStamp = currentStamp()
         notes = next
     }
 
@@ -36,6 +71,7 @@ final class PendingNoteInbox {
         guard let note = notes.first(where: { $0.id == id }) else { return }
         let next = notes.filter { $0.id != id }
         try store.write(next)
+        lastSeenStamp = currentStamp()
         notes = next
         lastRemoved = note
     }
@@ -48,16 +84,22 @@ final class PendingNoteInbox {
         }
         let next = (notes + [note]).sorted { $0.createdAt < $1.createdAt }
         try store.write(next)
+        lastSeenStamp = currentStamp()
         notes = next
         lastRemoved = nil
     }
 
+    /// Lowest free seat; there is no upper bound, later seats join the crowd.
     private func availableSlot(in notes: [PendingNote]) -> Int? {
         let occupied = Set(notes.compactMap(\.slot))
-        return (0..<PendingNote.maximumCount).first { !occupied.contains($0) }
+        var slot = 0
+        while occupied.contains(slot) { slot += 1 }
+        return slot
     }
 
     private func ensureWritable() throws {
+        // Merge on top of whatever another local writer saved since our last look.
+        reloadIfChanged()
         if let loadError {
             throw NSError(domain: "VirtualWorkplace.PendingNotes", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: loadError])

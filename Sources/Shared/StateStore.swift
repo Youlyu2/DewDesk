@@ -10,7 +10,7 @@ enum StateStoreError: Error, LocalizedError {
 
 struct StateStore {
     let url: URL
-    private static let maximumFileSize = 131_072
+    private static let maximumFileSize = 8 * 1024 * 1024
 
     static var defaultURL: URL {
         if let override = ProcessInfo.processInfo.environment["WORKPLACE_STATE_PATH"], override.hasPrefix("/") {

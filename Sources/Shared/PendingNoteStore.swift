@@ -4,7 +4,7 @@ import Foundation
 /// rewrite a user's notes. Invalid reads never replace the original file.
 struct PendingNoteStore {
     let url: URL
-    static let maximumFileSize = 131_072
+    static let maximumFileSize = 8 * 1024 * 1024
 
     init(url: URL) { self.url = url }
 

@@ -55,13 +55,17 @@ enum PendingNoteTests {
         let stored = try Data(contentsOf:url)
         rejects("duplicate note identifiers are rejected") { try store.write([first,first]) }
         expect(try Data(contentsOf:url) == stored, "an invalid write leaves the previous durable file unchanged")
-        rejects("more than eight notes are rejected") {
-            try PendingNote.validate((0..<9).map { PendingNote(id:"note-\($0)",text:"item",createdAt:now) })
-        }
-        try PendingNote.validate((0..<8).map { (index: Int) in
+        try PendingNote.validate((0..<200).map { (index: Int) in
             PendingNote(id:"note-\(index)",text:"item",createdAt:now,slot:index)
         })
-        expect(true, "eight independently occupied seats are accepted")
+        expect(true, "there is no visitor capacity: two hundred independently seated notes are accepted")
+        rejects("negative seats are rejected") {
+            try PendingNote.validate([PendingNote(id:"note-neg",text:"item",createdAt:now,slot:-1)])
+        }
+        rejects("duplicate crowd seats are rejected") {
+            try PendingNote.validate([PendingNote(id:"a",text:"x",createdAt:now,slot:30),
+                                      PendingNote(id:"b",text:"y",createdAt:now,slot:30)])
+        }
         for invalidID in ["", " ", "bad\nid"] {
             rejects("invalid identifier \(invalidID.debugDescription) is rejected") {
                 try PendingNote.validate([PendingNote(id:invalidID,text:"item",createdAt:now)])
@@ -79,8 +83,8 @@ enum PendingNoteTests {
                 try PendingNote.validate([PendingNote(text:"item",createdAt:invalidDate)])
             }
         }
-        for slot in [-1,8] {
-            rejects("seat \(slot) outside the fixed inbox range is rejected") {
+        for slot in [-1,1_000_001] {
+            rejects("seat \(slot) outside the valid seat range is rejected") {
                 try PendingNote.validate([PendingNote(text:"item",createdAt:now,slot:slot)])
             }
         }
@@ -136,7 +140,7 @@ enum PendingNoteTests {
         expect(try Data(contentsOf:url) == oversized, "an oversized file is not silently reset")
         try store.write(notes)
         let beforeLargeWrite = try Data(contentsOf:url)
-        let longGrapheme = "a" + String(repeating:"\u{0301}",count:100)
+        let longGrapheme = "a" + String(repeating:"\u{0301}",count:2_500)
         let byteHeavyNote = PendingNote(text:String(repeating:longGrapheme,count:2000),createdAt:now)
         expect(byteHeavyNote.text.count == 2000, "byte-limit fixture remains within the character limit")
         rejects("encoded size is bounded even for large Unicode grapheme clusters") { try store.write([byteHeavyNote]) }

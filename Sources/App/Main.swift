@@ -128,7 +128,7 @@ enum VirtualWorkplaceMain {
         let requestedMode = value(after: "--mode", in: arguments) ?? "sitting"
         simulator.setMode(EmployeeMode(rawValue: requestedMode) ?? .sitting)
         var snapshot = simulator.snapshot
-        let noteCount = min(PendingNote.maximumCount, max(0, Int(value(after: "--notes", in: arguments) ?? "0") ?? 0))
+        let noteCount = min(500, max(0, Int(value(after: "--notes", in: arguments) ?? "0") ?? 0))
         let requestedNoteAge = value(after: "--note-age", in: arguments).flatMap(Double.init)
         let noteAge = requestedNoteAge.flatMap { $0.isFinite ? min(315_360_000, max(0, $0)) : nil }
         let sampleNotes = ["修复登录后偶发的空白页面", "给项目补一份运行说明", "检查今天的任务执行结果", "整理待审核的代码改动", "给报表增加导出功能", "检查夜间模式的文字对比度", "补齐设置页的空状态", "优化大文件加载速度"]

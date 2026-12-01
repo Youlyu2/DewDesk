@@ -41,14 +41,16 @@ enum PendingNoteInboxTests {
         let before = inbox.notes
         rejects("blank notes") { try inbox.add(" \n ") }
         expect(inbox.notes == before && (try? store.read()) == before, "invalid input never changes memory or disk")
-        for i in 3..<PendingNote.maximumCount { try inbox.add("访客 \(i)", at: date.addingTimeInterval(Double(i))) }
-        let full = inbox.notes
-        rejects("full inbox") { try inbox.add("第九位") }
-        expect(inbox.notes == full, "capacity failure preserves all current visitors")
+        for i in 3..<12 { try inbox.add("访客 \(i)", at: date.addingTimeInterval(Double(i))) }
+        expect(inbox.notes.count == 12 && Set(inbox.notes.compactMap(\.slot)) == Set(0..<12),
+               "there is no capacity: visitors past eight take seats 8, 9, … and join the crowd")
+        let originalSeat = inbox.notes.first { $0.id == original.id }!.slot
         try inbox.remove(id: original.id)
         try inbox.add("补充访客")
-        expect(!inbox.canUndo, "full inbox disables undo until space is available")
-        rejects("undo cannot exceed capacity") { try inbox.undoRemoval() }
+        expect(inbox.notes.last?.slot == originalSeat, "a new arrival reuses the lowest vacant seat")
+        expect(inbox.canUndo, "undo stays available however crowded the yard is")
+        try inbox.undoRemoval()
+        expect(inbox.notes.first { $0.id == original.id }?.slot == 12, "undo moves a returning visitor to the next free seat")
         try inbox.remove(id: second.id)
         let writableBefore = inbox.notes
         // A directory at the destination makes atomic replacement fail even as
@@ -66,6 +68,30 @@ enum PendingNoteInboxTests {
         expect(damaged.loadError != nil && damaged.notes == [original], "corrupt inbox shows valid last snapshot read-only")
         rejects("cannot overwrite damaged inbox") { try damaged.add("new") }
         expect((try? Data(contentsOf: url)) == corrupt, "damaged original file is preserved")
+
+        // External writers (e.g. a Lark watcher) must show up live and must not
+        // be clobbered by the app's next in-memory mutation.
+        let liveURL = folder.appendingPathComponent("live.json")
+        let liveStore = PendingNoteStore(url: liveURL)
+        let live = PendingNoteInbox(store: liveStore)
+        try live.add("应用内便签", at: date)
+        expect(!live.reloadIfChanged(), "own write is not reported as external change")
+        let external = PendingNote(id: "lark-om_test", text: "【飞书】看下 MR", createdAt: date.addingTimeInterval(5), slot: 3)
+        try liveStore.write(live.notes + [external])
+        expect(live.reloadIfChanged() && live.notes.contains(external), "external addition appears on reload")
+        expect(!live.reloadIfChanged(), "unchanged file is not reloaded twice")
+        let appNote = live.notes[0]
+        try liveStore.write([appNote, external, PendingNote(id: "lark-om_two", text: "第二条外部", createdAt: date, slot: 4)])
+        try live.remove(id: appNote.id)
+        expect(live.notes.map(\.id) == ["lark-om_test", "lark-om_two"] && (try? liveStore.read()) == live.notes,
+               "app mutation merges onto an unseen external write")
+        try Data("{oops".utf8).write(to: liveURL, options: .atomic)
+        let lastGood = live.notes
+        expect(!live.reloadIfChanged() && live.loadError != nil && live.notes == lastGood, "damaged external write keeps last good list")
+        rejects("no overwrite of damaged external file") { try live.add("x") }
+        try liveStore.write(lastGood)
+        live.reloadIfChanged()
+        expect(live.loadError == nil, "repaired file clears the error")
         print("PASS: \(checks) pending inbox checks")
     }
 }

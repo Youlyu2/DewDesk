@@ -85,24 +85,23 @@ enum PendingNoteVisitors {
         guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0 else { return [] }
         var seen = Set<String>()
         let unique = notes.filter { seen.insert($0.id).inserted }.sorted { $0.id < $1.id }
-            .prefix(PendingNote.maximumCount)
         guard !unique.isEmpty else { return [] }
+        let grid = PendingNote.visitorVariants
         var seats: [String: Int] = [:], occupied = Set<Int>()
         for note in unique {
-            if let slot = note.slot, (0..<PendingNote.maximumCount).contains(slot), occupied.insert(slot).inserted {
+            if let slot = note.slot, slot >= 0, occupied.insert(slot).inserted {
                 seats[note.id] = slot
             }
         }
         // Compatibility for snapshots written before slots were introduced.
         // New notes persist their seat, so deleting a neighbor cannot move them.
         for note in unique where seats[note.id] == nil {
-            let first = Int(identitySeed(note.id) % UInt64(PendingNote.maximumCount))
-            if let slot = (0..<PendingNote.maximumCount).map({ (first + $0) % PendingNote.maximumCount })
-                .first(where: { !occupied.contains($0) }) {
-                occupied.insert(slot); seats[note.id] = slot
-            }
+            let first = Int(identitySeed(note.id) % UInt64(grid))
+            var slot = (0..<grid).map({ (first + $0) % grid }).first(where: { !occupied.contains($0) }) ?? grid
+            while occupied.contains(slot) { slot += 1 }
+            occupied.insert(slot); seats[note.id] = slot
         }
-        // Two staggered ground rows, four people each. Alternating columns
+        // First eight: two staggered ground rows, four people each. Alternating columns
         // let the farther people stand between the nearer cards, so enlarging
         // a person never pushes their feet up onto the fence or mountains.
         // The management panel retains full-size text beside its small preview.
@@ -115,11 +114,25 @@ enum PendingNoteVisitors {
         let firstFeetY = max(bottomMargin * scale, 60 * hudScale + 24 * scale)
         return unique.compactMap { note in
             guard let slot = seats[note.id] else { return nil }
-            let row = slot / columns, column = (slot % columns) * 2 + row
-            let centerX = bounds.minX + margin + (CGFloat(column) + 0.5) * cellWidth
-            let baseY = bounds.minY + firstFeetY + CGFloat(row) * rowDepth * scale
+            let centerX: CGFloat, baseY: CGFloat
+            if slot < grid {
+                let row = slot / columns, column = (slot % columns) * 2 + row
+                centerX = bounds.minX + margin + (CGFloat(column) + 0.5) * cellWidth
+                baseY = bounds.minY + firstFeetY + CGFloat(row) * rowDepth * scale
+            } else {
+                // The crowd: seats past the first eight scatter over the same
+                // ground band with an R2 low-discrepancy sequence, so the yard
+                // fills evenly as it grows and people freely overlap. A seat's
+                // spot depends only on its number, so it never jumps around.
+                let n = Double(slot - grid + 1)
+                let fx = CGFloat((0.5 + n * 0.7548776662466927).truncatingRemainder(dividingBy: 1))
+                let fy = CGFloat((0.5 + n * 0.5698402909980532).truncatingRemainder(dividingBy: 1))
+                let span = bounds.width - margin * 2 - cellWidth
+                centerX = bounds.minX + margin + cellWidth * 0.5 + fx * max(0, span)
+                baseY = bounds.minY + firstFeetY + fy * rowDepth * 1.1 * scale
+            }
             let movement = motion(for: note.id, at: date, reduceMotion: reduceMotion)
-            let cell = CGRect(x: bounds.minX + margin + CGFloat(column) * cellWidth,
+            let cell = CGRect(x: centerX - cellWidth / 2,
                 y: baseY - 14 * scale, width: cellWidth, height: rowPitch * scale)
             return Placement(note: note, slot: slot, cell: cell,
                 bubble: CGRect(x: centerX - bubbleWidth / 2, y: baseY + (spriteHeight + bubbleGap) * scale,
@@ -249,7 +262,7 @@ enum PendingNoteVisitors {
                              .foregroundColor: NSColor.white, .paragraphStyle: badge])
         NSGraphicsContext.restoreGraphicsState()
         guard let image = c.makeImage() else { return nil }
-        if bubbleImages.count >= 64 { bubbleImages.removeAll(keepingCapacity: true) }
+        if bubbleImages.count >= 1024 { bubbleImages.removeAll(keepingCapacity: true) }
         bubbleImages[key] = image
         return image
     }

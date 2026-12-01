@@ -173,6 +173,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
+            // Notes may be added/removed by a local agent (e.g. the Lark watcher).
+            if let inbox = self.notesInbox, inbox.reloadIfChanged() || inbox.loadError != nil {
+                self.notesError = inbox.loadError
+            }
             if self.usesLiveSource { self.liveSource?.tick(at: Date()) }
             else { self.simulator.tick() }
             self.update()
@@ -182,7 +186,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(openWindow), name: Notification.Name("local.virtualworkplace.openWindow"), object: stateURL.path)
         openWindow()
-        if launchWallpaper { presentation.setWallpaperEnabled(true) }
+        // The desktop-background choice survives restarts: an explicit
+        // --wallpaper launch turns it on and is remembered like a toggle.
+        if launchWallpaper { saveWallpaperPreference(true) }
+        if launchWallpaper || wallpaperPreference() { presentation.setWallpaperEnabled(true) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -981,7 +988,28 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             scene.stopAnimating()
         }
     }
-    @objc private func toggleWallpaper() { presentation.setWallpaperEnabled(!presentation.wallpaperEnabled) }
+    @objc private func toggleWallpaper() {
+        presentation.setWallpaperEnabled(!presentation.wallpaperEnabled)
+        // Only explicit user choices are saved; quitting (which tears the
+        // desktop windows down) must not erase the preference.
+        saveWallpaperPreference(presentation.wallpaperEnabled)
+    }
+
+    private struct PresentationPreferences: Codable { var wallpaperEnabled: Bool }
+    private var presentationPreferencesURL: URL {
+        stateURL.deletingLastPathComponent().appendingPathComponent("presentation-settings.json")
+    }
+    private func wallpaperPreference() -> Bool {
+        guard let data = try? Data(contentsOf: presentationPreferencesURL), data.count <= 4096,
+              let prefs = try? JSONDecoder().decode(PresentationPreferences.self, from: data) else { return false }
+        return prefs.wallpaperEnabled
+    }
+    private func saveWallpaperPreference(_ enabled: Bool) {
+        guard let data = try? JSONEncoder().encode(PresentationPreferences(wallpaperEnabled: enabled)) else { return }
+        try? FileManager.default.createDirectory(at: presentationPreferencesURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? data.write(to: presentationPreferencesURL, options: .atomic)
+    }
     private func refreshWallpaperControls(enabled: Bool) {
         wallpaperButton?.title = enabled ? "关闭背景" : "桌面背景"
         for item in wallpaperMenuItems {

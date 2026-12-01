@@ -122,6 +122,29 @@ import Darwin
         expect(Set(legacyA.map(\.slot)).count == 8 && zip(legacyA, legacyB).allSatisfy { $0.slot == $1.slot },
             "legacy nil slots receive deterministic collision-free seats")
 
+        // No capacity: a crowd beyond the first eight overlaps freely but stays
+        // on the ground band, inside the scene, and never moves the first eight.
+        let crowd = (0..<40).map { PendingNote(id: "crowd-\($0)", text: texts[$0 % texts.count],
+            createdAt: date.addingTimeInterval(-Double($0 * 300)), slot: $0) }
+        save(render(crowd), "visitors-40-day")
+        for size in [nativeSize, CGSize(width: 1280, height: 720), CGSize(width: 1000, height: 640)] {
+            let crowdBounds = CGRect(origin: .zero, size: size)
+            let hudScale = min(size.height / 941, size.width / 400)
+            let people = PendingNoteVisitors.placements(notes: crowd, bounds: crowdBounds, at: date, reduceMotion: false)
+            expect(people.count == 40, "forty notes produce forty visitors at \(size)")
+            for person in people {
+                expect(crowdBounds.contains(person.bubble) && crowdBounds.contains(person.spriteBounds),
+                    "crowd visitor and card stay inside \(size)")
+                expect(person.feet.y < size.height * 0.25 && person.bubble.maxY < size.height * 0.47
+                       && person.spriteBounds.minY > 60 * hudScale,
+                    "the crowd stays on the ground band above the HUD at \(size)")
+            }
+        }
+        let crowdPeople = PendingNoteVisitors.placements(notes: crowd, bounds: bounds, at: date, reduceMotion: false)
+        let firstEight = PendingNoteVisitors.placements(notes: Array(crowd.prefix(8)), bounds: bounds, at: date, reduceMotion: false)
+        expect(firstEight.allSatisfy { early in crowdPeople.contains { $0.note.id == early.note.id && $0.feet == early.feet } },
+            "the first eight seats keep their spots when a crowd gathers")
+
         var directions = Set<PixelWalkDirection>(), moving = false, paused = false
         var previous = PendingNoteVisitors.motion(for: notes[0].id, at: date, reduceMotion: false)
         for step in 1...1800 {

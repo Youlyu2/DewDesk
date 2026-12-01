@@ -167,13 +167,13 @@ import AppKit
         click("pending-note-undo", in: root)
         expect(undoCount == 1, "undo invokes only the owner callback")
 
-        snapshot.pendingNotes = (0..<PendingNote.maximumCount).map {
+        snapshot.pendingNotes = (0..<12).map {
             PendingNote(id: "full-\($0)", text: $0 == 0 ? String(repeating: "完整文字", count: 500) : "任务 \($0)", createdAt: now)
         }
         controller.update(snapshot: snapshot, error: nil, canUndo: false)
-        edit("第九条便签")
-        expect(!add.isEnabled && view("pending-note-count", in: root, as: NSTextField.self).stringValue.contains("8 / 8"),
-               "the full eight-visitor capacity disables adding and displays the count")
+        edit("第十三条便签")
+        expect(add.isEnabled && view("pending-note-count", in: root, as: NSTextField.self).stringValue.contains("12 位"),
+               "there is no visitor capacity: a crowded yard still accepts notes and shows the count")
         root.layoutSubtreeIfNeeded()
         let longText = view("pending-note-text:full-0", in: root, as: NSTextField.self)
         expect(longText.stringValue.count == 2000 && longText.frame.height > 80,
@@ -288,14 +288,14 @@ import AppKit
         _ = submitShortcut(quickInput)
         expect(quickAdds.count == 2 && quickInput.string.count == PendingNote.maximumTextLength + 1,
                "the shortcut rejects over-length drafts without losing text")
-        quickSnapshot.pendingNotes = (0..<PendingNote.maximumCount).map {
+        quickSnapshot.pendingNotes = (0..<12).map {
             PendingNote(id: "shortcut-full-\($0)", text: "任务\($0)", createdAt: now)
         }
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
-        quickEdit("满员后的草稿")
+        quickEdit("人山人海里的草稿")
         _ = submitShortcut(quickInput)
-        expect(quickAdds.count == 2 && quickMessage.stringValue.contains("8 位访客"),
-               "the shortcut respects the shared eight-note capacity")
+        expect(quickAdds.count == 3, "the shortcut still adds when more than eight visitors are waiting")
+        quick.didAddNote()
         quickSnapshot.pendingNotes = []
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
         quickEdit("")
@@ -303,12 +303,12 @@ import AppKit
                                  replacementRange: NSRange(location: NSNotFound, length: 0))
         expect(quickInput.hasMarkedText(), "the composition fixture has active marked text")
         _ = submitShortcut(quickInput)
-        expect(quickAdds.count == 2 && quickInput.hasMarkedText(),
+        expect(quickAdds.count == 3 && quickInput.hasMarkedText(),
                "Command Return does not submit an unfinished Chinese composition")
         quickInput.unmarkText()
         quickEdit("Esc 收起后保留的草稿")
         quickInput.cancelOperation(nil)
-        expect(quickInput.string == "Esc 收起后保留的草稿" && quickAdds.count == 2 && !quick.window!.isVisible,
+        expect(quickInput.string == "Esc 收起后保留的草稿" && quickAdds.count == 3 && !quick.window!.isVisible,
                "Escape dismisses the panel without submitting or erasing the draft")
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
         expect(quickInput.string == "Esc 收起后保留的草稿"

@@ -155,7 +155,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         }
         let now = Date()
         for note in notes { waitingLabels[note.id]?.stringValue = note.waitingLabel(at: now) }
-        countLabel.stringValue = "等候中的访客  \(notes.count) / \(PendingNote.maximumCount)"
+        countLabel.stringValue = "等候中的访客  \(notes.count) 位"
         undoButton.isEnabled = canUndo && onUndo != nil
         refreshInputControls()
         refreshMessage()
@@ -210,7 +210,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         window.contentView = root
         let title = label("门外待办", size: 25, weight: .semibold)
         panelHeading = title
-        let explanation = label("写下还没交办的事，让访客替你记着。最多 8 位访客，每条最多 2000 字。", size: 13, color: Self.muted)
+        let explanation = label("写下还没交办的事，让访客替你记着。访客没有上限，人多了就挤在一起；每条最多 2000 字。", size: 13, color: Self.muted)
         [title, explanation].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
 
         let left = NSStackView()
@@ -402,10 +402,6 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
 
     private func addDraft() {
         guard pendingDraft == nil else { return }
-        guard notes.count < PendingNote.maximumCount else {
-            let place = theme == .underwater ? "海中" : "门外"
-            setMessage("\(place)已有 8 位访客，请先交办一条便签。", error: true); return
-        }
         do {
             let text = try PendingNote.normalizedText(input.string)
             guard let onAdd else { setMessage("暂时无法保存便签，请重新打开面板。", error: true); return }
@@ -447,7 +443,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         draftCount.stringValue = "\(count) / \(PendingNote.maximumTextLength) 字"
         draftCount.textColor = count > PendingNote.maximumTextLength ? Self.red : Self.muted
         addButton.title = pendingDraft == nil ? "添加访客" : "正在保存…"
-        addButton.isEnabled = pendingDraft == nil && notes.count < PendingNote.maximumCount
+        addButton.isEnabled = pendingDraft == nil
             && count <= PendingNote.maximumTextLength
             && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

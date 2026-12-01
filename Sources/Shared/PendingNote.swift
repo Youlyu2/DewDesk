@@ -9,7 +9,7 @@ enum PendingNoteError: Error, LocalizedError {
         switch self {
         case .emptyText: return "请输入待办内容"
         case .textTooLong: return "每条待办最多 \(PendingNote.maximumTextLength) 个字"
-        case .tooManyNotes: return "最多保留 \(PendingNote.maximumCount) 条待办"
+        case .tooManyNotes: return "待办数量过多"
         case .invalidIdentifier: return "待办标识不合法"
         case .duplicateIdentifier: return "待办标识重复"
         case .invalidDate: return "待办创建时间不合法"
@@ -27,7 +27,9 @@ struct PendingNote: Codable, Equatable, Identifiable {
     var createdAt: Date
     var slot: Int? = nil
 
-    static let maximumCount = 8
+    /// Number of hand-drawn visitor looks. Notes themselves are unlimited:
+    /// seats beyond the first eight join a crowd and reuse these looks.
+    static let visitorVariants = 8
     static let maximumTextLength = 2000
 
     static func normalizedText(_ raw: String) throws -> String {
@@ -38,7 +40,6 @@ struct PendingNote: Codable, Equatable, Identifiable {
     }
 
     static func validate(_ notes: [PendingNote]) throws {
-        guard notes.count <= maximumCount else { throw PendingNoteError.tooManyNotes }
         var identifiers = Set<String>()
         var slots = Set<Int>()
         for note in notes {
@@ -53,7 +54,7 @@ struct PendingNote: Codable, Equatable, Identifiable {
             guard note.createdAt.timeIntervalSince1970.isFinite,
                   note.createdAt.timeIntervalSince1970 >= 0 else { throw PendingNoteError.invalidDate }
             if let slot = note.slot {
-                guard (0..<maximumCount).contains(slot) else { throw PendingNoteError.invalidSlot }
+                guard slot >= 0, slot <= 1_000_000 else { throw PendingNoteError.invalidSlot }
                 guard slots.insert(slot).inserted else { throw PendingNoteError.duplicateSlot }
             }
         }
