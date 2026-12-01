@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Resources/AppIcon/icon-source.png" alt="虚拟工位像素图标" width="96">
+  <img src="Resources/AppIcon/icon-source.png" alt="Dewdesk 像素图标" width="96">
 </p>
 
-<h1 align="center">虚拟工位</h1>
+<h1 align="center">Dewdesk</h1>
 
 <p align="center"><strong>任务开工，小人上班。窗外晴雨，慢慢轮换。</strong></p>
 
@@ -22,7 +22,7 @@
 
 <a id="preview"></a>
 
-![虚拟工位动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
+![Dewdesk 动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
 
 <p align="center"><sub>源码版本 0.10.0 原型 · 以下展示均使用模拟会话和示例便签。</sub></p>
 
@@ -120,7 +120,7 @@ python3 scripts/workplace-agent.py mode automatic
 git clone https://github.com/Youlyu2/virtual-workplace.git
 cd virtual-workplace
 ./scripts/build.sh
-open build/虚拟工位.app
+open build/Dewdesk.app
 ```
 
 尚未安装命令行工具时，先运行 `xcode-select --install`，按系统提示完成安装。
@@ -136,7 +136,7 @@ open build/虚拟工位.app
 
 ```sh
 ./scripts/install.sh
-open "$HOME/Applications/虚拟工位.app"
+open "$HOME/Applications/Dewdesk.app"
 ```
 
 也可以打开构建出的 App，点击「安装屏保」。在系统设置的「墙纸 → 屏幕保护程序 → 其他」中选择 **VirtualWorkplace**，必要时展开「显示全部」。

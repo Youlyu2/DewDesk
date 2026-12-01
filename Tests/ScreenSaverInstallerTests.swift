@@ -12,7 +12,7 @@ struct ScreenSaverInstallerTests {
         let temporary = fm.temporaryDirectory.appendingPathComponent("WorkplaceInstallerTests-\(UUID().uuidString)")
         try fm.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: temporary) }
-        let app = temporary.appendingPathComponent("虚拟工位.app")
+        let app = temporary.appendingPathComponent("Dewdesk.app")
         let library = temporary.appendingPathComponent("Library")
         let embedded = app.appendingPathComponent("Contents/Resources/VirtualWorkplace.saver")
         func makeBundle(_ url: URL, version: String, identifier: String = ScreenSaverInstaller.bundleIdentifier) throws {

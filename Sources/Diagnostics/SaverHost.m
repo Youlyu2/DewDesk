@@ -266,7 +266,7 @@ int main(int argc, const char *argv[]) {
                                                     styleMask:NSWindowStyleMaskBorderless
                                                       backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
-        window.title = @"虚拟工位 · 独立屏保生命周期测试";
+        window.title = @"Dewdesk · 独立屏保生命周期测试";
         window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
         window.contentView = view;
         [window center];

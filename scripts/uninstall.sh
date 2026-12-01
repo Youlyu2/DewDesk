@@ -12,6 +12,8 @@ remove_own_bundle() {
     rm -rf "$destination"
     echo "Removed $destination"
 }
+remove_own_bundle "$HOME/Applications/Dewdesk.app" com.virtualworkplace.prototype
+# Legacy install name before the Dewdesk rename.
 remove_own_bundle "$HOME/Applications/虚拟工位.app" com.virtualworkplace.prototype
 remove_own_bundle "$HOME/Library/Screen Savers/VirtualWorkplace.saver" com.virtualworkplace.screensaver
 echo "Preserved VirtualWorkplace state and backups in Application Support."

@@ -22,7 +22,7 @@ struct ScreenSaverInstaller {
         case signature(String)
         var errorDescription: String? {
             switch self {
-            case .missingPayload: return "应用内没有找到屏保安装文件，请重新下载完整的虚拟工位应用。"
+            case .missingPayload: return "应用内没有找到屏保安装文件，请重新下载完整的 Dewdesk 应用。"
             case .invalidBundle(let reason): return "屏保文件不完整：\(reason)"
             case .differentBundle: return "安装位置已有其他程序的同名屏保，已保留原文件。请先在 Finder 中检查。"
             case .signature(let reason): return "屏保校验未通过：\(reason)"
@@ -48,6 +48,7 @@ struct ScreenSaverInstaller {
         let sibling = applicationURL.deletingLastPathComponent()
         let candidates = [applicationURL.appendingPathComponent("Contents/Resources/VirtualWorkplace.saver"),
                           sibling.appendingPathComponent("VirtualWorkplace.saver"),
+                          sibling.appendingPathComponent("Dewdesk.saver"),
                           sibling.appendingPathComponent("虚拟工位.saver")]
         guard let source = candidates.first(where: { fileManager.fileExists(atPath: $0.path) }) else {
             throw InstallationError.missingPayload
@@ -109,7 +110,7 @@ struct ScreenSaverInstaller {
               metadata["NSPrincipalClass"] as? String == "VirtualWorkplaceSaverView",
               let executable = metadata["CFBundleExecutable"] as? String,
               executable == "VirtualWorkplace" else {
-            throw InstallationError.invalidBundle("不是虚拟工位屏保")
+            throw InstallationError.invalidBundle("不是 Dewdesk 屏保")
         }
         for path in ["Contents/MacOS/\(executable)", "Contents/Resources/Room/cabin-background.png", "Contents/Resources/Room/employee-kit.png"] {
             guard fileManager.fileExists(atPath: url.appendingPathComponent(path).path) else {

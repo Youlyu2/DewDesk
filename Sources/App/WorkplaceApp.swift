@@ -226,10 +226,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let mainMenu = NSMenu()
         let applicationItem = NSMenuItem()
         let applicationMenu = NSMenu()
-        applicationMenu.addItem(withTitle: "关于虚拟工位", action: #selector(showAbout), keyEquivalent: "").target = self
+        applicationMenu.addItem(withTitle: "关于 Dewdesk", action: #selector(showAbout), keyEquivalent: "").target = self
         applicationMenu.addItem(.separator())
-        applicationMenu.addItem(withTitle: "隐藏虚拟工位", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h").target = NSApp
-        applicationMenu.addItem(withTitle: "退出虚拟工位", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        applicationMenu.addItem(withTitle: "隐藏 Dewdesk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h").target = NSApp
+        applicationMenu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         applicationItem.submenu = applicationMenu
         mainMenu.addItem(applicationItem)
         let editItem = NSMenuItem()
@@ -271,7 +271,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = "虚拟工位"
+        window.title = "Dewdesk"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = AppPalette.paper
@@ -289,7 +289,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 10
-        let title = label("虚拟工位", size: 24, weight: .semibold)
+        let title = label("Dewdesk", size: 24, weight: .semibold)
         let version = label("PIXEL WORKPLACE  0.10.0", size: 10, weight: .semibold, color: AppPalette.secondary)
         let titleGroup = NSStackView(views: [title, version])
         titleGroup.orientation = .vertical
@@ -502,9 +502,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "虚拟工位")
+        statusItem.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "Dewdesk")
         let menu = NSMenu()
-        sourceMenuTitle = menu.addItem(withTitle: "虚拟工位 · Codex 实时", action: nil, keyEquivalent: "")
+        sourceMenuTitle = menu.addItem(withTitle: "Dewdesk · Codex 实时", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         let open = menu.addItem(withTitle: "打开工位", action: #selector(openWindow), keyEquivalent: "")
         open.target = self
@@ -526,7 +526,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         wallpaper.target = self
         wallpaperMenuItems.append(wallpaper)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出虚拟工位", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         statusItem.menu = menu
     }
 
@@ -669,7 +669,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sourceHint.stringValue = usesLiveSource ? (liveSource?.connectionMessage ?? "正在连接 \(liveAgent)…") : demoHint
         sourceHint.toolTip = sourceHint.stringValue
         sourceFootnote.stringValue = usesLiveSource ? "\(liveOrigin == .claude ? "本机 Claude Code" : "本机与开发机") · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
-        sourceMenuTitle?.title = usesLiveSource ? "虚拟工位 · \(liveAgent) 实时" : "虚拟工位 · 模拟任务"
+        sourceMenuTitle?.title = usesLiveSource ? "Dewdesk · \(liveAgent) 实时" : "Dewdesk · 模拟任务"
         if usesLiveSource {
             let total = liveSource?.totalSessionCount ?? snapshot.tasks.count
             taskCount.stringValue = total > snapshot.tasks.count ? "会话  \(snapshot.tasks.count) / \(total) · 显示前六" : "\(liveAgent)  \(total) 个会话"
@@ -1091,7 +1091,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "虚拟工位 0.10.0"
+        alert.messageText = "Dewdesk 0.10.0"
         alert.informativeText = "把任务交给工位里的自己。\n\nCodex、Claude Code 实时任务与模拟演示可切换。\n实时模式只读同步本机与已连接开发机的会话，未知进度不显示百分比。\n支持独立窗口、桌面背景和 macOS 系统屏保。"
         alert.addButton(withTitle: "继续上班")
         alert.runModal()

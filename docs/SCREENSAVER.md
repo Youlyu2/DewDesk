@@ -12,7 +12,7 @@
 ./scripts/build.sh
 ./scripts/test.sh
 ./scripts/install.sh
-open "$HOME/Applications/虚拟工位.app"
+open "$HOME/Applications/Dewdesk.app"
 ```
 
 屏保安装到当前用户的 `Library/Screen Savers/VirtualWorkplace.saver`，无需管理员权限。已有同 bundle ID 的包会备份到 `Library/Application Support/VirtualWorkplace/Backups`；遇到同名但不同 ID 的包会停止，不覆盖其他程序。

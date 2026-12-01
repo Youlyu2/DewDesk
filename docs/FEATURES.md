@@ -41,7 +41,7 @@
 `--render` 默认固定显示 `--weather` 指定的天气，适合比较画面；添加 `--random-weather` 可预览生产环境使用的同一随机天气日历。例如：
 
 ```sh
-build/虚拟工位.app/Contents/MacOS/VirtualWorkplace \
+build/Dewdesk.app/Contents/MacOS/VirtualWorkplace \
   --render "$PWD/build/random-weather.png" --background outdoors --random-weather
 ```
 

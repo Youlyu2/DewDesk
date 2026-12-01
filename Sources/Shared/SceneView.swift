@@ -39,7 +39,7 @@ final class WorkplaceSceneView: NSView {
         wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("虚拟工位场景")
+        setAccessibilityLabel("Dewdesk 场景")
         updateSceneAccessibility()
         layer?.backgroundColor = NSColor(calibratedRed:0.957,green:0.941,blue:0.906,alpha:1).cgColor
         let center = NSWorkspace.shared.notificationCenter

@@ -60,7 +60,7 @@ final class ScenePresentationController {
         guard let screen = screen ?? NSScreen.main else { return }
         if let window = immersiveWindow { window.makeKeyAndOrderFront(nil); return }
         let window = ImmersiveWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "虚拟工位 · 沉浸全屏（Esc 返回）"
+        window.title = "Dewdesk · 沉浸全屏（Esc 返回）"
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = .normal
@@ -182,7 +182,7 @@ final class ScenePresentationController {
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
         let ownLevel = NSWindow.Level(rawValue: min(desktopLevel + 1, iconLevel - 1))
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "虚拟工位 · 桌面背景"
+        window.title = "Dewdesk · 桌面背景"
         window.isReleasedWhenClosed = false
         window.level = ownLevel
         window.ignoresMouseEvents = true

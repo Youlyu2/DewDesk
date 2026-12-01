@@ -4,7 +4,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 BUILD_DIR="$PROJECT_DIR/build"
-APP_BUNDLE="$BUILD_DIR/虚拟工位.app"
+APP_BUNDLE="$BUILD_DIR/Dewdesk.app"
 SAVER_BUNDLE="$BUILD_DIR/VirtualWorkplace.saver"
 SDK_PATH="$(xcrun --show-sdk-path)"
 ./scripts/build-app-icon.sh
@@ -32,11 +32,11 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-<key>CFBundleDisplayName</key><string>虚拟工位</string>
+<key>CFBundleDisplayName</key><string>Dewdesk</string>
 <key>CFBundleExecutable</key><string>VirtualWorkplace</string>
 <key>CFBundleIdentifier</key><string>com.virtualworkplace.prototype</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleName</key><string>虚拟工位</string>
+<key>CFBundleName</key><string>Dewdesk</string>
 <key>CFBundleIconFile</key><string>VirtualWorkplace.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.10.0</string>

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_SOURCE="$PROJECT_DIR/build/虚拟工位.app"
+APP_SOURCE="$PROJECT_DIR/build/Dewdesk.app"
 SAVER_SOURCE="$PROJECT_DIR/build/VirtualWorkplace.saver"
 if [ ! -d "$APP_SOURCE" ] || [ ! -d "$SAVER_SOURCE" ]; then
     echo "Run ./scripts/build.sh first." >&2
@@ -26,8 +26,20 @@ install_own_bundle() {
     codesign --verify --strict "$destination"
     echo "Installed $destination"
 }
-install_own_bundle "$APP_SOURCE" "$HOME/Applications/虚拟工位.app" com.virtualworkplace.prototype
+install_own_bundle "$APP_SOURCE" "$HOME/Applications/Dewdesk.app" com.virtualworkplace.prototype
+# The app used to be installed as 虚拟工位.app. Retire that copy (backed up, same
+# bundle ID only) so Launch Services has one app for this identifier.
+LEGACY_APP="$HOME/Applications/虚拟工位.app"
+if [ -e "$LEGACY_APP" ]; then
+    legacy_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$LEGACY_APP/Contents/Info.plist" 2>/dev/null || true)"
+    if [ "$legacy_id" = com.virtualworkplace.prototype ]; then
+        mkdir -p "$BACKUP_DIR"
+        ditto "$LEGACY_APP" "$BACKUP_DIR/$(basename "$LEGACY_APP")"
+        rm -rf "$LEGACY_APP"
+        echo "Retired legacy $LEGACY_APP (backed up)"
+    fi
+fi
 install_own_bundle "$SAVER_SOURCE" "$HOME/Library/Screen Savers/VirtualWorkplace.saver" com.virtualworkplace.screensaver
-echo "Select 虚拟工位 in System Settings > Wallpaper > Screen Saver."
+echo "Select VirtualWorkplace (Dewdesk) in System Settings > Wallpaper > Screen Saver."
 echo "Existing bundles were backed up to $BACKUP_DIR if replacements were needed."
 echo "System screen saver selection, password policy, and sleep settings were not changed."
