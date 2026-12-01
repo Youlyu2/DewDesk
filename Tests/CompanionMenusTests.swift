@@ -87,6 +87,31 @@ enum CompanionMenusTests {
         expect(lark.items.first { $0.title == "监听飞书消息" }!.state == .off
                && lark.items.first { $0.title == "判断模型" }!.submenu!.items[1].state == .on,
                "clicking the switch and a model is written and shown on the next open")
+        try write(["heartbeat": now.timeIntervalSince1970, "enabled": true, "model": "model-a", "models": models,
+                   "usage": ["day": "2026-11-30", "runs": 7, "cost_usd": 0.836], "budgets": [0, 1, 3, 10],
+                   "daily_budget_usd": 0, "budget_exhausted": false, "doc_comments": ["state": "needs_setup"]],
+                  to: directory.appendingPathComponent("status.json"))
+        menus.menuNeedsUpdate(lark)
+        expect(lark.items.contains { $0.title == "今日判断 7 次 · 约 $0.84" && !$0.isEnabled },
+               "today's judge runs and cost are shown")
+        expect(lark.items.contains { $0.title.hasPrefix("文档评论：需先开通") }, "a doc-comment source that needs setup says so")
+        let budgetMenu = lark.items.first { $0.title == "每日判断上限" }!.submenu!
+        expect(budgetMenu.items.map(\.title) == ["不限", "$1", "$3", "$10"] && budgetMenu.items[0].state == .on,
+               "daily cap choices come from the service; no cap is the default")
+        _ = budgetMenu.items[2].target!.perform(budgetMenu.items[2].action, with: budgetMenu.items[2])
+        menus.menuNeedsUpdate(lark)
+        expect(lark.items.first { $0.title == "每日判断上限" }!.submenu!.items[2].state == .on
+               && lark.items.contains { $0.title == "今日判断 7 次 · 约 $0.84 / 上限 $3" },
+               "choosing a cap is written to the config and shown")
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("config.json"))) as! [String: Any]
+        expect(saved["daily_budget_usd"] as? Int == 3 && saved["enabled"] as? Bool == false && saved["model"] as? String == "model-b",
+               "the cap joins the other choices in one config file")
+        try write(["heartbeat": now.timeIntervalSince1970, "enabled": true, "models": models, "budgets": [0, 1, 3, 10],
+                   "daily_budget_usd": 3, "budget_exhausted": true, "usage": ["runs": 30, "cost_usd": 3.02]],
+                  to: directory.appendingPathComponent("status.json"))
+        try control.setEnabled(true)
+        menus.menuNeedsUpdate(lark)
+        expect(lark.items.first?.title.contains("额度已用完") == true, "an exhausted cap is the headline state")
         menus.menuNeedsUpdate(sleep)
         expect(sleep.items.prefix(3).map(\.state) == [.on, .off, .off], "sleep menu checks the current mode")
         _ = sleep.items[2].target!.perform(sleep.items[2].action, with: sleep.items[2])

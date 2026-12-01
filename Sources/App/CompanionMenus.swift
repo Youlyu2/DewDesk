@@ -106,6 +106,15 @@ struct LarkTodoControl {
         var lastPoll: String?
         var lastError: String?
         var lastJudgeSummary: String?
+        /// Today's judge runs and their cost at API prices, as the service counts them.
+        var usageRuns = 0
+        var usageCost = 0.0
+        /// Daily cap in USD; 0 means no cap. `budgets` are the choices the service accepts.
+        var budget = 0
+        var budgets: [Int] = []
+        var budgetExhausted = false
+        /// "listening", "needs_setup", "stopped" or nil when the service does not report it.
+        var docComments: String?
     }
 
     let directory: URL
@@ -134,8 +143,19 @@ struct LarkTodoControl {
         }
         status.model = raw["model"] as? String
         status.enabled = raw["enabled"] as? Bool ?? true
+        if let usage = raw["usage"] as? [String: Any] {
+            status.usageRuns = (usage["runs"] as? NSNumber)?.intValue ?? 0
+            status.usageCost = (usage["cost_usd"] as? NSNumber)?.doubleValue ?? 0
+        }
+        status.budgets = (raw["budgets"] as? [NSNumber] ?? []).map(\.intValue).filter { (0...1000).contains($0) }
+        status.budget = (raw["daily_budget_usd"] as? NSNumber)?.intValue ?? 0
+        status.budgetExhausted = raw["budget_exhausted"] as? Bool ?? false
+        status.docComments = (raw["doc_comments"] as? [String: Any])?["state"] as? String
         // The config file is the user's latest choice; the status file lags it by a few seconds.
         if let config = object(at: configURL) {
+            if let budget = (config["daily_budget_usd"] as? NSNumber)?.intValue, status.budgets.contains(budget) {
+                status.budget = budget
+            }
             if let enabled = config["enabled"] as? Bool { status.enabled = enabled }
             if let model = config["model"] as? String, status.models.contains(where: { $0.id == model }) {
                 status.model = model
@@ -152,6 +172,7 @@ struct LarkTodoControl {
 
     func setEnabled(_ enabled: Bool) throws { try update { $0["enabled"] = enabled } }
     func setModel(_ id: String) throws { try update { $0["model"] = id } }
+    func setBudget(_ usd: Int) throws { try update { $0["daily_budget_usd"] = usd } }
 
     private func update(_ change: (inout [String: Any]) -> Void) throws {
         var config = object(at: configURL) ?? [:]
@@ -228,6 +249,8 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
             info("在 Claude Code 里说「飞书监听状态」排查", in: menu)
         } else if !status.enabled {
             info("已暂停，不读取飞书消息", in: menu)
+        } else if status.budgetExhausted && status.budget > 0 {
+            info("今日判断额度已用完，明天继续（消息先存着）", in: menu)
         } else if status.judging {
             info("正在判断新消息…", in: menu)
         } else if let error = status.lastError {
@@ -236,6 +259,13 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
             info("运行中" + (status.lastPoll.map { " · 上次检查 \($0)" } ?? ""), in: menu)
         }
         if let summary = status.lastJudgeSummary { info("最近：\(summary)", in: menu) }
+        info(String(format: "今日判断 %d 次 · 约 $%.2f", status.usageRuns, status.usageCost)
+             + (status.budget > 0 ? " / 上限 $\(status.budget)" : ""), in: menu)
+        switch status.docComments {
+        case "listening": info("文档评论：监听中", in: menu)
+        case "needs_setup": info("文档评论：需先开通，在 Claude Code 里说「开通文档评论监听」", in: menu)
+        default: break
+        }
         menu.addItem(.separator())
         let toggle = menu.addItem(withTitle: "监听飞书消息", action: #selector(toggleLark(_:)), keyEquivalent: "")
         toggle.target = self
@@ -252,6 +282,17 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
             entry.state = model.id == status.model ? .on : .off
         }
         modelItem.submenu = models
+        guard !status.budgets.isEmpty else { return }
+        let budgetItem = menu.addItem(withTitle: "每日判断上限", action: nil, keyEquivalent: "")
+        let budgets = NSMenu(title: budgetItem.title)
+        budgets.autoenablesItems = false
+        for usd in status.budgets {
+            let entry = budgets.addItem(withTitle: usd == 0 ? "不限" : "$\(usd)", action: #selector(chooseBudget(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = usd
+            entry.state = usd == status.budget ? .on : .off
+        }
+        budgetItem.submenu = budgets
     }
 
     private func populateSleep(_ menu: NSMenu) {
@@ -279,6 +320,11 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
     @objc private func chooseModel(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         try? lark.setModel(id)
+    }
+
+    @objc private func chooseBudget(_ sender: NSMenuItem) {
+        guard let usd = sender.representedObject as? Int else { return }
+        try? lark.setBudget(usd)
     }
 
     @objc private func chooseKeepAwake(_ sender: NSMenuItem) {
