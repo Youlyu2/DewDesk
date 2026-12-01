@@ -85,10 +85,21 @@ enum PendingNoteInboxTests {
         try live.remove(id: appNote.id)
         expect(live.notes.map(\.id) == ["lark-om_test", "lark-om_two"] && (try? liveStore.read()) == live.notes,
                "app mutation merges onto an unseen external write")
+        try liveStore.write([PendingNote(id: "lark-om_test", text: "【飞书】看下 MR", createdAt: date, slot: 3, priority: nil, heat: 6),
+                             PendingNote(id: "lark-om_two", text: "第二条外部", createdAt: date, slot: 4)])
+        try live.setPriority(id: "lark-om_two", to: PendingNote.highPriority)
+        expect(live.notes.map(\.priority) == [nil, 2] && live.notes[0].heat == 6 && live.notes[1].slot == 4
+               && (try? liveStore.read()) == live.notes,
+               "raising a priority is saved, merges onto external heat and keeps the seat")
+        try live.setPriority(id: "lark-om_two", to: PendingNote.normalPriority)
+        try live.setPriority(id: "missing", to: PendingNote.highPriority)
+        expect(live.notes[1].priority == nil && (try? liveStore.read()) == live.notes,
+               "back to normal clears the field; unknown ids are ignored")
         try Data("{oops".utf8).write(to: liveURL, options: .atomic)
         let lastGood = live.notes
         expect(!live.reloadIfChanged() && live.loadError != nil && live.notes == lastGood, "damaged external write keeps last good list")
         rejects("no overwrite of damaged external file") { try live.add("x") }
+        rejects("no priority change on a damaged file") { try live.setPriority(id: "lark-om_two", to: 2) }
         try liveStore.write(lastGood)
         live.reloadIfChanged()
         expect(live.loadError == nil, "repaired file clears the error")

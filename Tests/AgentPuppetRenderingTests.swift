@@ -89,6 +89,12 @@ import Darwin
         let neutral=render(pose())
         expect(bounds(neutral) != nil,"the procedural human has visible opaque pixels")
         expect(abs(bounds(neutral)!.minY-55)<=3,"the neutral soles meet the supplied floor anchor")
+        expect(PixelAgentPuppet.usesAuthoredArt,"the head and hoodie come from the employee's own sprite sheet")
+        for facing in AgentFacing.allCases {
+            let box=bounds(render(pose(facing)))!
+            expect((290...314).contains(box.height) && (150...162).contains(box.width),
+                "\(facing) stands as tall and as wide as the walking employee, not as a different figure")
+        }
         let facingImages=AgentFacing.allCases.map { render(pose($0)) }
         for a in facingImages.indices {
             for b in facingImages.indices where b>a {

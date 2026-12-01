@@ -5,11 +5,30 @@ final class WorkplaceSceneView: NSView {
         didSet {
             updateSceneAccessibility()
             refreshStaticFrame()
+            if oldValue.tasks.map(\.id) != snapshot.tasks.map(\.id) || oldValue.tasks.map(\.slot) != snapshot.tasks.map(\.slot)
+                || oldValue.world?.theme != snapshot.world?.theme || (oldValue.replyQueue == nil) != (snapshot.replyQueue == nil)
+                || oldValue.isOnline != snapshot.isOnline {
+                window?.invalidateCursorRects(for: self)
+            }
         }
     }
+    /// Set only by the app's own windows: a click on a task's monitor opens
+    /// that conversation. The screen saver and the desktop wallpaper leave
+    /// both unset and never take clicks.
+    var onOpenTask: ((WorkplaceTask) -> Void)? {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+    var canOpenTask: ((WorkplaceTask) -> Bool)?
+    /// A click on the reply-list screen. Unset in the same hosts as above.
+    var onOpenReplies: (() -> Void)? {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+    private var pressedTaskID: String?
+    private var pressedReplies = false
     var background: WorkplaceBackground = .room {
         didSet {
             guard oldValue != background else { return }
+            window?.invalidateCursorRects(for: self)
             animation.reset()
             updateSceneAccessibility()
             refreshStaticFrame()
@@ -110,6 +129,48 @@ final class WorkplaceSceneView: NSView {
         needsDisplay=true
     }
     func stopAnimating() { timer?.invalidate();timer=nil;animation.reset() }
+    private var openableScreens: [(task: WorkplaceTask, rect: CGRect)] {
+        guard !isScreenSaver, onOpenTask != nil else { return [] }
+        return SceneRenderer.taskScreens(in: bounds, snapshot: snapshot, background: background)
+            .filter { canOpenTask?($0.task) ?? true }
+    }
+    func openableTask(at point: CGPoint) -> WorkplaceTask? {
+        openableScreens.first { $0.rect.contains(point) }?.task
+    }
+    var replyScreen: CGRect? {
+        guard !isScreenSaver, onOpenReplies != nil else { return nil }
+        return SceneRenderer.replyScreen(in: bounds, snapshot: snapshot, background: background)
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onOpenTask != nil || onOpenReplies != nil }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pressedTaskID = openableTask(at: point)?.id
+        pressedReplies = pressedTaskID == nil && replyScreen?.contains(point) == true
+        if pressedTaskID == nil, !pressedReplies { super.mouseDown(with: event) }
+    }
+    override func mouseUp(with event: NSEvent) {
+        if pressedReplies {
+            pressedReplies = false
+            if replyScreen?.contains(convert(event.locationInWindow, from: nil)) == true { onOpenReplies?() }
+            return
+        }
+        // Press and release on the same monitor, like any button.
+        guard let pressed = pressedTaskID else { super.mouseUp(with: event); return }
+        pressedTaskID = nil
+        if let task = openableTask(at: convert(event.locationInWindow, from: nil)), task.id == pressed {
+            onOpenTask?(task)
+        }
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for screen in openableScreens { addCursorRect(screen.rect, cursor: .pointingHand) }
+        if let replyScreen { addCursorRect(replyScreen, cursor: .pointingHand) }
+    }
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let context=NSGraphicsContext.current?.cgContext else { return }
         if timer == nil { animation.reset() }

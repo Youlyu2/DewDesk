@@ -21,6 +21,14 @@ enum VirtualWorkplaceMain {
             checkLayout()
             return
         }
+        if let folder = value(after: "--check-interaction", in: arguments) {
+            // The folder is a fixture: state, projects.json and machines.json live in it.
+            let appDelegate = WorkplaceAppDelegate(stateURL: URL(fileURLWithPath: folder, isDirectory: true)
+                .appendingPathComponent("state.json"), launchDemo: false)
+            do { print(try appDelegate.checkInteraction()) }
+            catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
+            return
+        }
         if arguments.contains("--check-presentation") {
             do { print(try ScenePresentationController.checkConfiguration()) }
             catch { fputs("Presentation check failed: \(error.localizedDescription)\n", stderr); exit(1) }
@@ -63,7 +71,8 @@ enum VirtualWorkplaceMain {
            let icon = NSImage(contentsOf: iconURL) {
             application.applicationIconImage = icon
         }
-        let appDelegate = WorkplaceAppDelegate(stateURL: stateURL, launchDemo: arguments.contains("--demo"), launchWallpaper: arguments.contains("--wallpaper"))
+        let appDelegate = WorkplaceAppDelegate(stateURL: stateURL, launchDemo: arguments.contains("--demo"), launchWallpaper: arguments.contains("--wallpaper"),
+                                                launchHidden: arguments.contains("--hidden"))
         delegate = appDelegate
         application.delegate = appDelegate
         application.run()

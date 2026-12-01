@@ -153,6 +153,16 @@ enum FullscreenWorkplaceScene {
                              .paragraphStyle: style])
     }
 
+    /// Everywhere a task's monitor can be, whether the desk is lowered or raised.
+    static func screenHitRect(slot: Int) -> CGRect? {
+        guard (0..<6).contains(slot) else { return nil }
+        let rect = screenRect(slot: slot, rise: 0)
+        return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + 40)
+    }
+
+    /// The overview screen that lists conversations waiting for a reply.
+    static let replyOverviewSlot = 2
+
     private static func screenRect(slot: Int, rise: CGFloat) -> CGRect {
         let xs: [CGFloat] = [675, 410, 970, 410, 675, 970]
         let upper = slot >= 3
@@ -323,6 +333,22 @@ enum FullscreenWorkplaceScene {
                     label(task.activityTitle, at: CGPoint(x: r.maxX - 76, y: y), size: 10, color: accent, width: 65)
                 }
             }
+        } else if slot == 2, let queue = snapshot.replyQueue,
+                  case let (replies, _, earlier) = ReplyItem.grouped(queue, at: snapshot.updatedAt), !replies.isEmpty {
+            // The conversations waiting for an answer, most pressing first.
+            label("\(replies.count) 个会话等你回复", at: CGPoint(x: r.minX + 15, y: r.maxY - 67), size: 13,
+                  color: waitingGlow, weight: .medium, width: r.width - 30)
+            for (index, item) in replies.prefix(3).enumerated() {
+                let y = r.maxY - 93 - CGFloat(index) * 24
+                let urgent = item.kind == .approval
+                block(c, CGRect(x: r.minX + 15, y: y + 6, width: 4, height: 4), urgent ? tint(0xF2A083) : waitingGlow)
+                label(item.title, at: CGPoint(x: r.minX + 25, y: y), size: 11.5, color: tint(0xD0DFC7), width: r.width - 112)
+                label(urgent ? item.kindLabel : item.waited(at: snapshot.updatedAt), at: CGPoint(x: r.maxX - 82, y: y),
+                      size: 10, color: urgent ? tint(0xF2A083) : tint(0x8DAA97), width: 70)
+            }
+            let more = replies.count - min(3, replies.count) + earlier.count
+            label(more > 0 ? "还有 \(more) 个 · 点屏幕看清单" : "点屏幕看清单",
+                  at: CGPoint(x: r.minX + 15, y: r.minY + 8), size: 9.5, color: tint(0x7F9E8D), width: r.width - 30)
         } else if slot == 2 {
             let waiting = snapshot.tasks.filter { $0.status == .waiting || $0.status == .failed }
             let attentionColor = waiting.first?.status == .failed ? tint(0xF2A083) : waitingGlow

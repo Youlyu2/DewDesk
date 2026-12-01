@@ -56,6 +56,9 @@ struct StateStore {
             do { try PendingNote.validate(notes) }
             catch { throw StateStoreError.invalidSnapshot("待办内容不合法：\(error.localizedDescription)") }
         }
+        if let replies = snapshot.replyQueue, !ReplyItem.isValid(replies) {
+            throw StateStoreError.invalidSnapshot("待回复清单不合法")
+        }
         if let timeline = snapshot.agentTimeline {
             do { try timeline.validate() }
             catch { throw StateStoreError.invalidSnapshot("Agent 姿态轨迹不合法：\(error.localizedDescription)") }

@@ -70,7 +70,49 @@ enum CompanionMenusTests {
         expect(!keepAwake.isHolding && ownAssertions().isEmpty, "switching back releases the hold")
         expect(KeepAwake.Mode(rawValue: "always") == .always && KeepAwake.Mode(rawValue: "bogus") == nil, "modes round-trip by name")
 
-        let menus = CompanionMenus(stateDirectory: folder, keepAwakeMode: .system) { _ in }
+        // Sleeping on battery despite an agent app's remote-control hold.
+        expect(BatterySleeper.shouldSleep(minutes: 15, onBattery: true, idle: 900, holders: ["Claude"])
+               && BatterySleeper.shouldSleep(minutes: 15, onBattery: true, idle: 5000, holders: [])
+               && !BatterySleeper.shouldSleep(minutes: 15, onBattery: true, idle: 899, holders: [])
+               && !BatterySleeper.shouldSleep(minutes: 15, onBattery: false, idle: 5000, holders: ["Claude"])
+               && !BatterySleeper.shouldSleep(minutes: 0, onBattery: true, idle: 5000, holders: [])
+               && !BatterySleeper.shouldSleep(minutes: 15, onBattery: true, idle: 5000, holders: ["Claude", "音频播放"])
+               && !BatterySleeper.shouldSleep(minutes: 15, onBattery: true, idle: .nan, holders: []),
+               "battery sleep needs battery power, enough idle time and no hold other than an agent app's")
+        var onBattery = true, idle: TimeInterval = 0, holders = ["Claude"], sleeps = 0, dewdeskHolds = false
+        let sleeper = BatterySleeper(minutes: 5, environment: .init(onBattery: { onBattery }, idleSeconds: { idle },
+            holders: { holders }, sleep: { sleeps += 1 }), schedules: false)
+        sleeper.holdsAwake = { dewdeskHolds }
+        idle = 200; sleeper.check()
+        expect(sleeps == 0, "not idle long enough: nothing happens")
+        idle = 301; sleeper.check(); idle = 400; sleeper.check(); idle = 4000; sleeper.check()
+        expect(sleeps == 1, "one sleep per absence, however long it lasts")
+        idle = 3; sleeper.check(); idle = 310; sleeper.check()
+        expect(sleeps == 2, "after someone used the Mac again, the next absence sleeps it again")
+        idle = 1; sleeper.check(); onBattery = false; idle = 9000; sleeper.check()
+        expect(sleeps == 2, "on power it never forces a sleep")
+        onBattery = true; holders = ["Claude", "Zoom"]; sleeper.check()
+        expect(sleeps == 2 && sleeper.respectedHolders == ["Zoom"], "a call or playback still keeps the Mac awake")
+        holders = ["Claude"]; dewdeskHolds = true; sleeper.check()
+        expect(sleeps == 2, "it never fights this app's own keep-awake")
+        dewdeskHolds = false; sleeper.set(0); sleeper.check()
+        expect(sleeps == 2 && sleeper.minutes == 0, "switched off, sleep is left to macOS")
+        sleeper.set(7)
+        expect(sleeper.minutes == 0, "only the offered durations are accepted")
+        var savedMinutes: [Int] = []
+        let quiet = BatterySleeper(minutes: 0, environment: .init(onBattery: { false }, idleSeconds: { 0 },
+            holders: { [] }, sleep: {}), schedules: false)
+        let menus = CompanionMenus(stateDirectory: folder, keepAwakeMode: .system, batterySleeper: quiet) { _ in }
+        menus.saveBatterySleep = { savedMinutes.append($0) }
+        let batteryMenu = menus.makeSleepItem().submenu!
+        let fifteen = batteryMenu.items.first { $0.title == "闲置 15 分钟后让电脑睡眠" }!
+        expect(batteryMenu.items.first { $0.title.hasPrefix("交给系统") }!.state == .on && fifteen.state == .off && fifteen.isEnabled,
+               "the sleep menu offers the battery choices and checks the current one")
+        _ = fifteen.target!.perform(fifteen.action, with: fifteen)
+        menus.menuNeedsUpdate(batteryMenu)
+        expect(savedMinutes == [15] && quiet.minutes == 15
+               && batteryMenu.items.first { $0.title == "闲置 15 分钟后让电脑睡眠" }!.state == .on,
+               "choosing a duration applies it, saves it and shows it on the next open")
         let lark = menus.makeLarkItem().submenu!, sleep = menus.makeSleepItem().submenu!
         try write(["heartbeat": now.timeIntervalSince1970, "enabled": true, "model": "model-a", "models": models],
                   to: directory.appendingPathComponent("status.json"))

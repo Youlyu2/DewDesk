@@ -22,9 +22,11 @@ enum PendingNoteVisitors {
         let motion: Motion
         let accent: UInt32
         let waitingLabel: String
-        /// In a crowd only the longest-waiting visitors carry a full note card;
+        /// In a crowd only the front of the queue carries a full note card;
         /// the rest wear a small numbered tag so cards stay readable.
         let showsBubble: Bool
+        /// Place in the queue (0 = first): priority, then discussion heat, then wait.
+        let rank: Int
 
         var spriteBounds: CGRect {
             CGRect(x: feet.x - spriteHeight * 0.5, y: feet.y,
@@ -116,8 +118,8 @@ enum PendingNoteVisitors {
         let bubbleWidth = min(210 * scale, cellWidth - 12 * scale)
         let hudScale = min(bounds.height / 941, bounds.width / 400)
         let firstFeetY = max(bottomMargin * scale, 60 * hudScale + 24 * scale)
-        let carded: Set<String> = unique.count <= maximumBubbles ? Set(unique.map(\.id))
-            : Set(unique.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.prefix(maximumBubbles).map(\.id))
+        var ranks: [String: Int] = [:]
+        for (index, note) in PendingNote.ranked(unique).enumerated() { ranks[note.id] = index }
         return unique.compactMap { note in
             guard let slot = seats[note.id] else { return nil }
             let centerX: CGFloat, baseY: CGFloat
@@ -147,7 +149,7 @@ enum PendingNoteVisitors {
                 spriteHeight: spriteHeight * scale, scale: scale, motion: movement,
                 accent: palette[slot % palette.count],
                 waitingLabel: note.waitingLabel(at: date),
-                showsBubble: carded.contains(note.id))
+                showsBubble: (ranks[note.id] ?? 0) < maximumBubbles, rank: ranks[note.id] ?? 0)
         }
     }
 
@@ -197,9 +199,8 @@ enum PendingNoteVisitors {
             else if !visitor.showsBubble { drawTag(in: c, visitor: visitor, feet: feet) }
         }
         if crowded {
-            // Cards go over the whole crowd; the longest wait ends up on top.
-            for visitor in visitors.filter(\.showsBubble)
-                .sorted(by: { ($0.note.createdAt, $0.note.id) > ($1.note.createdAt, $1.note.id) }) {
+            // Cards go over the whole crowd; the head of the queue ends up on top.
+            for visitor in visitors.filter(\.showsBubble).sorted(by: { $0.rank > $1.rank }) {
                 drawBubble(in: c, visitor: visitor)
             }
         }
@@ -228,7 +229,10 @@ enum PendingNoteVisitors {
         let id: String, text: String, waiting: String
         let slot: Int, width: Int, height: Int, scale: Int
         let accent: UInt32
+        let rank: Int, priority: Int, heat: Int
     }
+    private static let frameColor: UInt32 = 0x51412F, urgentColor: UInt32 = 0xB23A2E
+
     private static let bubbleLock = NSLock()
     /// One rendered card per visitor and size. The waiting label changes every
     /// minute, so caching by full content would grow without bound; a newer
@@ -243,19 +247,20 @@ enum PendingNoteVisitors {
             CGPoint(x: visitor.feet.x + 5 * s, y: r.minY + 2 * s),
             CGPoint(x: visitor.feet.x, y: r.minY - 7 * s)])
         tail.closeSubpath(); c.addPath(tail)
-        c.setFillColor(WorldAtmosphere.color(0x51412F).cgColor); c.fillPath()
+        let urgent = visitor.note.priorityLevel == PendingNote.highPriority
+        c.setFillColor(WorldAtmosphere.color(urgent ? urgentColor : frameColor).cgColor); c.fillPath()
         if let image = bubbleImage(visitor) { c.draw(image, in: r) }
     }
 
-    private struct TagKey: Hashable { let slot: Int, scale: Int; let accent: UInt32; let lark: Bool }
+    private struct TagKey: Hashable { let number: Int, scale: Int; let accent: UInt32; let lark: Bool }
     private static var tagImages: [TagKey: CGImage] = [:]
 
     /// A numbered ticket above the head of a crowd member without a card.
     private static func drawTag(in c: CGContext, visitor: Placement, feet: CGPoint) {
         let s = visitor.scale
-        let label = String(visitor.slot + 1)
+        let label = String(visitor.rank + 1)
         let size = CGSize(width: CGFloat(14 + 8 * label.count) * s, height: 18 * s)
-        let key = TagKey(slot: visitor.slot, scale: Int((s * 10_000).rounded()), accent: visitor.accent,
+        let key = TagKey(number: visitor.rank + 1, scale: Int((s * 10_000).rounded()), accent: visitor.accent,
                          lark: visitor.note.isFromLark)
         bubbleLock.lock()
         var image = tagImages[key]
@@ -290,7 +295,8 @@ enum PendingNoteVisitors {
         let r = visitor.bubble, s = visitor.scale
         let key = BubbleKey(id: visitor.note.id, text: summary(visitor.note.text), waiting: visitor.waitingLabel,
             slot: visitor.slot, width: Int(ceil(r.width * 2)), height: Int(ceil(r.height * 2)),
-            scale: Int((s * 10_000).rounded()), accent: visitor.accent)
+            scale: Int((s * 10_000).rounded()), accent: visitor.accent, rank: visitor.rank,
+            priority: visitor.note.priorityLevel, heat: visitor.note.discussionHeat)
         bubbleLock.lock(); defer { bubbleLock.unlock() }
         let slot = BubbleSlot(id: key.id, width: key.width, height: key.height, scale: key.scale)
         if let cached = bubbleImages[slot], cached.key == key { return cached.image }
@@ -300,12 +306,28 @@ enum PendingNoteVisitors {
         c.scaleBy(x: 2, y: 2); c.setShouldAntialias(false)
         let body = CGRect(x: 0, y: 0, width: r.width, height: r.height)
         let corner = 3 * s
-        c.setFillColor(WorldAtmosphere.color(0x51412F).cgColor)
+        let urgent = key.priority == PendingNote.highPriority
+        c.setFillColor(WorldAtmosphere.color(urgent ? urgentColor : frameColor).cgColor)
         c.fill(body.insetBy(dx: corner, dy: 0)); c.fill(body.insetBy(dx: 0, dy: corner))
         c.setFillColor(WorldAtmosphere.color(0xF7E8C8).cgColor)
-        c.fill(body.insetBy(dx: 2 * s, dy: 2 * s))
-        c.setFillColor(WorldAtmosphere.color(visitor.accent).cgColor)
+        c.fill(body.insetBy(dx: (urgent ? 3 : 2) * s, dy: (urgent ? 3 : 2) * s))
+        c.setFillColor(WorldAtmosphere.color(urgent ? urgentColor : visitor.accent).cgColor)
         c.fill(CGRect(x: 10 * s, y: 7 * s, width: 14 * s, height: 14 * s))
+        // A lively discussion shows a small flame and its message count at the
+        // right end of the footer; the waiting label gives way to it.
+        let heatText = key.heat > 0 ? String(key.heat) : ""
+        let heatWidth = heatText.isEmpty ? 0 : CGFloat(13 + 8 * heatText.count) * s
+        if !heatText.isEmpty {
+            let x = r.width - 10 * s - heatWidth
+            c.setFillColor(WorldAtmosphere.color(0xD9541E).cgColor)
+            c.fill(CGRect(x: x + 2 * s, y: 8 * s, width: 5 * s, height: 2 * s))
+            c.fill(CGRect(x: x + 1 * s, y: 10 * s, width: 7 * s, height: 5 * s))
+            c.fill(CGRect(x: x + 2 * s, y: 15 * s, width: 4 * s, height: 3 * s))
+            c.fill(CGRect(x: x + 3 * s, y: 18 * s, width: 2 * s, height: 2 * s))
+            c.setFillColor(WorldAtmosphere.color(0xF6C445).cgColor)
+            c.fill(CGRect(x: x + 3 * s, y: 9 * s, width: 3 * s, height: 4 * s))
+            c.fill(CGRect(x: x + 4 * s, y: 13 * s, width: 1 * s, height: 2 * s))
+        }
         if visitor.note.isFromLark {
             // A small blue corner tab marks notes that arrived from Lark.
             c.setFillColor(WorldAtmosphere.color(0x3370FF).cgColor)
@@ -321,13 +343,21 @@ enum PendingNoteVisitors {
             attributes: [.font: NSFont.systemFont(ofSize: 15 * s, weight: .medium),
                          .foregroundColor: WorldAtmosphere.color(0x3B3226), .paragraphStyle: paragraph])
         let footer = NSMutableParagraphStyle(); footer.lineBreakMode = .byTruncatingTail
-        (key.waiting as NSString).draw(in: CGRect(x: 31 * s, y: 6 * s, width: r.width - 42 * s, height: 16 * s),
+        if !heatText.isEmpty {
+            (heatText as NSString).draw(in: CGRect(x: r.width - 10 * s - heatWidth + 10 * s, y: 6 * s,
+                                                   width: heatWidth - 10 * s, height: 16 * s),
+                withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5 * s, weight: .bold),
+                                 .foregroundColor: WorldAtmosphere.color(0xB5461A)])
+        }
+        (key.waiting as NSString).draw(in: CGRect(x: 31 * s, y: 6 * s,
+                                                  width: r.width - 42 * s - (heatText.isEmpty ? 0 : heatWidth + 4 * s),
+                                                  height: 16 * s),
             withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5 * s, weight: .medium),
                              .foregroundColor: WorldAtmosphere.color(0x67533A), .paragraphStyle: footer])
         let badge = NSMutableParagraphStyle(); badge.alignment = .center
-        (String(visitor.slot + 1) as NSString).draw(in: CGRect(x: 10 * s, y: 7 * s, width: 14 * s, height: 14 * s),
+        (String(key.rank + 1) as NSString).draw(in: CGRect(x: 10 * s, y: 7 * s, width: 14 * s, height: 14 * s),
             withAttributes: [.font: NSFont.monospacedDigitSystemFont(
-                                 ofSize: (visitor.slot < 9 ? 11 : visitor.slot < 99 ? 8.5 : 6.5) * s, weight: .bold),
+                                 ofSize: (key.rank < 9 ? 11 : key.rank < 99 ? 8.5 : 6.5) * s, weight: .bold),
                              .foregroundColor: NSColor.white, .paragraphStyle: badge])
         NSGraphicsContext.restoreGraphicsState()
         guard let image = c.makeImage() else { return nil }

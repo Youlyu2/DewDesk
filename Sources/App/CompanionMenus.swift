@@ -91,6 +91,85 @@ final class KeepAwake {
     }
 }
 
+/// The other half of "awake only on power". Another app's hold can keep a Mac
+/// on battery awake for days: Claude holds one for as long as any session is
+/// reachable through Remote Control, whatever its battery switch says. When
+/// asked to, this puts the Mac to sleep once it has sat untouched on battery
+/// for the chosen time. Holds that mean someone is using the Mac (audio or
+/// video playing, a call, a backup, `caffeinate`) are still respected.
+final class BatterySleeper {
+    struct Environment {
+        var onBattery: () -> Bool
+        var idleSeconds: () -> TimeInterval
+        var holders: () -> [String]
+        var sleep: () -> Void
+
+        static let live = Environment(
+            onBattery: { !KeepAwake.isOnExternalPower() },
+            idleSeconds: {
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                        eventType: CGEventType(rawValue: UInt32.max) ?? .null)
+            },
+            holders: { KeepAwake.otherHolders() },
+            sleep: {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+                process.arguments = ["sleepnow"]
+                try? process.run()
+            })
+    }
+
+    /// Minutes of no input on battery; 0 leaves sleep to macOS.
+    static let choices = [0, 5, 15, 30]
+    /// Agent apps that hold the Mac awake only so they can be reached remotely.
+    static let ignoredHolders: Set<String> = ["Claude", "Codex", "ChatGPT"]
+
+    private(set) var minutes: Int
+    private let environment: Environment
+    private var timer: Timer?
+    /// One sleep per absence: armed again only after someone touches the Mac.
+    private var armed = true
+    /// True while this app itself was asked to keep the Mac awake.
+    var holdsAwake: () -> Bool = { false }
+
+    init(minutes: Int, environment: Environment = .live, schedules: Bool = true) {
+        self.minutes = Self.choices.contains(minutes) ? minutes : 0
+        self.environment = environment
+        guard schedules else { return }
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.check() }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    deinit { timer?.invalidate() }
+
+    func set(_ minutes: Int) {
+        self.minutes = Self.choices.contains(minutes) ? minutes : 0
+        armed = true
+    }
+
+    static func shouldSleep(minutes: Int, onBattery: Bool, idle: TimeInterval, holders: [String]) -> Bool {
+        minutes > 0 && onBattery && idle.isFinite && idle >= Double(minutes) * 60
+            && holders.allSatisfy(ignoredHolders.contains)
+    }
+
+    /// Who, other than the ignored agent apps, is keeping the Mac awake right now.
+    var respectedHolders: [String] { environment.holders().filter { !Self.ignoredHolders.contains($0) } }
+
+    @discardableResult
+    func check() -> Bool {
+        guard minutes > 0 else { return false }
+        let idle = environment.idleSeconds()
+        if idle < Double(minutes) * 60 { armed = true; return false }
+        guard armed, !holdsAwake(),
+              Self.shouldSleep(minutes: minutes, onBattery: environment.onBattery(), idle: idle,
+                               holders: environment.holders()) else { return false }
+        armed = false
+        environment.sleep()
+        return true
+    }
+}
+
 /// Optional companion: a separately installed local service that watches the
 /// user's Lark chats and files todos as pending notes. The app never runs it;
 /// it reads the service's status file and writes a two-field config file that
@@ -199,10 +278,17 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
     private var larkMenus: [NSMenu] = []
     private var sleepMenus: [NSMenu] = []
 
-    init(stateDirectory: URL, keepAwakeMode: KeepAwake.Mode, saveKeepAwake: @escaping (KeepAwake.Mode) -> Void) {
+    let batterySleeper: BatterySleeper
+    var saveBatterySleep: ((Int) -> Void)?
+
+    init(stateDirectory: URL, keepAwakeMode: KeepAwake.Mode, batterySleepMinutes: Int = 0,
+         batterySleeper: BatterySleeper? = nil, saveKeepAwake: @escaping (KeepAwake.Mode) -> Void) {
         lark = LarkTodoControl(directory: stateDirectory.appendingPathComponent("LarkTodo"))
         keepAwake = KeepAwake(mode: keepAwakeMode)
+        self.batterySleeper = batterySleeper ?? BatterySleeper(minutes: batterySleepMinutes)
         self.saveKeepAwake = saveKeepAwake
+        super.init()
+        self.batterySleeper.holdsAwake = { [weak self] in self?.keepAwake.isHolding ?? false }
     }
 
     func makeLarkItem() -> NSMenuItem {
@@ -304,12 +390,26 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
             item.state = mode == keepAwake.mode ? .on : .off
         }
         menu.addItem(.separator())
+        info("用电池、没人操作时：", in: menu)
+        for minutes in BatterySleeper.choices {
+            let title = minutes == 0 ? "交给系统（别的应用可以一直阻止睡眠）" : "闲置 \(minutes) 分钟后让电脑睡眠"
+            let item = menu.addItem(withTitle: title, action: #selector(chooseBatterySleep(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = minutes
+            item.state = minutes == batterySleeper.minutes ? .on : .off
+            // "Always awake" and a forced battery sleep contradict each other.
+            item.isEnabled = keepAwake.mode != .always
+        }
+        menu.addItem(.separator())
         info(keepAwake.isHolding ? "Dewdesk 正在让电脑保持唤醒" : "Dewdesk 没有阻止电脑睡眠", in: menu)
         let others = KeepAwake.otherHolders()
         if !others.isEmpty {
             info("其他正在阻止睡眠的：" + others.prefix(4).joined(separator: "、"), in: menu)
         }
-        info("合上盖子仍会睡眠；闲置多久睡眠由系统设置决定", in: menu)
+        if batterySleeper.minutes > 0 {
+            info("Claude 的远程控制占用不算数；有音视频在播、在通话或备份时不会强制睡眠", in: menu)
+        }
+        info("合上盖子仍会睡眠；接电源时闲置多久睡眠由系统设置决定", in: menu)
     }
 
     @objc private func toggleLark(_ sender: NSMenuItem) {
@@ -325,6 +425,12 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
     @objc private func chooseBudget(_ sender: NSMenuItem) {
         guard let usd = sender.representedObject as? Int else { return }
         try? lark.setBudget(usd)
+    }
+
+    @objc private func chooseBatterySleep(_ sender: NSMenuItem) {
+        guard let minutes = sender.representedObject as? Int else { return }
+        batterySleeper.set(minutes)
+        saveBatterySleep?(batterySleeper.minutes)
     }
 
     @objc private func chooseKeepAwake(_ sender: NSMenuItem) {

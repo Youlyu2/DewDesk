@@ -24,6 +24,21 @@ final class CodexLiveTaskSource: TaskSource {
     private var started = false
     private var records: [String: WorkplaceTask] = [:]
     private var completionEligible: Set<String> = []
+    private var chatLinks: [String: URL] = [:]
+
+    /// Where the agent's own app shows this task's conversation, if it can.
+    /// Kept out of the shared snapshot: only the app window acts on it.
+    func chatLink(for taskID: String) -> URL? { chatLinks[taskID] }
+
+    static func chatLink(for session: CodexObservedSession, origin: WorkplaceTaskOrigin) -> URL? {
+        if let link = session.chatLink, link.utf8.count <= 256, let url = URL(string: link),
+           url.scheme == (origin == .claude ? "claude" : "codex") { return url }
+        // A local Codex thread opens by its id.
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        guard origin == .codex, session.hostID == "local", (1...64).contains(session.id.utf8.count),
+              session.id.unicodeScalars.allSatisfy({ $0.isASCII && safe.contains($0) }) else { return nil }
+        return URL(string: "codex://threads/\(session.id)")
+    }
 
     init(snapshot seed: SceneSnapshot = .empty(), observer: LiveSessionObserver = CodexDesktopObserver(),
          origin: WorkplaceTaskOrigin = .codex) {
@@ -89,6 +104,7 @@ final class CodexLiveTaskSource: TaskSource {
         snapshot.isOnline = isConnected
         snapshot.demoRunning = false
         guard isConnected else {
+            chatLinks.removeAll()
             for index in snapshot.tasks.indices { snapshot.tasks[index].executionDetails = nil }
             for id in Array(records.keys) { records[id]?.executionDetails = nil }
             onChange?(); return
@@ -97,8 +113,10 @@ final class CodexLiveTaskSource: TaskSource {
         let observedIDs = Set(result.sessions.map(\.identity))
         records = records.filter { observedIDs.contains($0.key) }
         completionEligible.formIntersection(observedIDs)
+        chatLinks = chatLinks.filter { observedIDs.contains($0.key) }
         for session in result.sessions {
             let identity = session.identity
+            chatLinks[identity] = Self.chatLink(for: session, origin: origin)
             let old = records[identity]
             let runtime = session.runtimeType
             let status: TaskStatus

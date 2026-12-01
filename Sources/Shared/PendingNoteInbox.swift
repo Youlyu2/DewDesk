@@ -76,6 +76,19 @@ final class PendingNoteInbox {
         lastRemoved = note
     }
 
+    /// Only the level changes; seat, text and waiting time stay as they are.
+    func setPriority(id: String, to level: Int) throws {
+        try ensureWritable()
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        var next = notes
+        let clamped = min(PendingNote.highPriority, max(PendingNote.lowPriority, level))
+        next[index].priority = clamped == PendingNote.normalPriority ? nil : clamped
+        guard next != notes else { return }
+        try store.write(next)
+        lastSeenStamp = currentStamp()
+        notes = next
+    }
+
     func undoRemoval() throws {
         try ensureWritable()
         guard var note = lastRemoved else { return }

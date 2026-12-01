@@ -144,6 +144,28 @@ import Darwin
         let carded = Set(crowdPeople.filter(\.showsBubble).map(\.note.id))
         expect(carded == Set((32..<40).map { "crowd-\($0)" }),
             "in a crowd only the eight longest-waiting visitors carry a note card")
+        var rankedCrowd = crowd
+        rankedCrowd[0].priority = PendingNote.highPriority      // newest, but urgent
+        rankedCrowd[5].heat = 30                                 // lively discussion
+        rankedCrowd[39].priority = PendingNote.lowPriority       // oldest, but can wait
+        let rankedPeople = PendingNoteVisitors.placements(notes: rankedCrowd, bounds: bounds, at: date, reduceMotion: false)
+        let rankOf = Dictionary(uniqueKeysWithValues: rankedPeople.map { ($0.note.id, $0.rank) })
+        expect(rankOf["crowd-0"] == 0 && rankOf["crowd-5"] == 1 && rankOf["crowd-38"] == 2 && rankOf["crowd-39"] == 39
+               && Set(rankedPeople.map(\.rank)) == Set(0..<40),
+               "queue numbers follow priority, then heat, then waiting time")
+        expect(Set(rankedPeople.filter(\.showsBubble).map(\.note.id))
+               == Set(["crowd-0", "crowd-5"] + (33..<39).map { "crowd-\($0)" }),
+               "the eight cards go to the head of the queue")
+        save(render(rankedCrowd), "visitors-40-ranked-day")
+        expect(!same(render(rankedCrowd), render(crowd)), "priority and heat change what the cards show")
+        var rankedEight = Array(crowd.prefix(8))
+        rankedEight[6].priority = PendingNote.highPriority; rankedEight[6].heat = 14
+        rankedEight[2].heat = 128; rankedEight[4].heat = 1; rankedEight[0].priority = PendingNote.lowPriority
+        rankedEight[7] = PendingNote(id: "lark-om_long", text: "确认发布窗口\n飞书 · A @ B", createdAt: date.addingTimeInterval(-3 * 86_400 - 12 * 3600),
+                                     slot: 7, priority: nil, heat: 37)
+        save(render(rankedEight), "visitors-8-ranked-day")
+        expect(zip(rankedPeople, crowdPeople).allSatisfy { $0.slot == $1.slot && $0.feet == $1.feet },
+               "re-ranking never moves a visitor from their seat")
         expect(PendingNoteVisitors.placements(notes: notes, bounds: bounds, at: date, reduceMotion: false).allSatisfy(\.showsBubble),
             "up to eight visitors all keep their cards")
         var larkCrowd = crowd; larkCrowd[39] = PendingNote(id: "lark-om_x", text: "看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1",

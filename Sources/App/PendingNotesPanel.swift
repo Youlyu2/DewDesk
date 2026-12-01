@@ -64,6 +64,8 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
     var onAdd: ((String) -> Void)?
     var onRemove: ((String) -> Void)?
     var onUndo: (() -> Void)?
+    /// (note id, new level) — see `PendingNote.priority`.
+    var onPriority: ((String, Int) -> Void)?
 
     private let copyText: CopyText
     private let openCodex: OpenCodex
@@ -365,7 +367,8 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             empty.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
             return
         }
-        for note in notes {
+        // Same queue order as the numbers on the visitors' cards.
+        for (rank, note) in PendingNote.ranked(notes).enumerated() {
             let card = NSStackView()
             card.identifier = NSUserInterfaceItemIdentifier("pending-note-row:\(note.id)")
             card.orientation = .vertical; card.alignment = .leading; card.spacing = 9
@@ -374,10 +377,19 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             card.layer?.backgroundColor = NSColor(srgbRed: 0.995, green: 0.985, blue: 0.945, alpha: 1).cgColor
             card.layer?.cornerRadius = 8
             card.translatesAutoresizingMaskIntoConstraints = false
+            let urgent = note.priorityLevel == PendingNote.highPriority
+            var standing = "第 \(rank + 1) 位"
+            if note.priorityLevel != PendingNote.normalPriority { standing += " · \(note.priorityLabel)" }
+            if note.discussionHeat > 0 { standing += " · 近一天讨论 \(note.discussionHeat) 条" }
+            let standingLabel = label(standing, size: 11, weight: urgent ? .semibold : .regular,
+                                      color: urgent ? Self.red : Self.muted)
+            standingLabel.identifier = NSUserInterfaceItemIdentifier("pending-note-rank:\(note.id)")
             let waiting = label(note.waitingLabel(at: Date()), size: 11, color: Self.muted)
             waiting.identifier = NSUserInterfaceItemIdentifier("pending-note-wait:\(note.id)")
             waitingLabels[note.id] = waiting
-            card.addArrangedSubview(waiting)
+            let header = NSStackView(views: [standingLabel, waiting])
+            header.orientation = .horizontal; header.spacing = 12
+            card.addArrangedSubview(header)
             let text = label(note.text, size: 14)
             text.identifier = NSUserInterfaceItemIdentifier("pending-note-text:\(note.id)")
             text.isSelectable = true
@@ -401,6 +413,14 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
                     else { self.setMessage("无法打开链接，请复制后手动打开。", error: true) }
                 })
             }
+            // P1 → P0 → P2 → P1
+            let nextLevel = note.priorityLevel == PendingNote.normalPriority ? PendingNote.highPriority
+                : note.priorityLevel == PendingNote.highPriority ? PendingNote.lowPriority : PendingNote.normalPriority
+            actions.addArrangedSubview(PendingNotesButton("优先级：\(note.priorityLabel)",
+                                                          identifier: "pending-note-priority:\(note.id)") { [weak self] in
+                guard let self, self.notes.contains(where: { $0.id == note.id }) else { return }
+                self.onPriority?(note.id, nextLevel)
+            })
             actions.addArrangedSubview(PendingNotesButton("已交办", identifier: "pending-note-remove:\(note.id)") { [weak self] in
                 guard let self, self.notes.contains(where: { $0.id == note.id }) else { return }
                 self.onRemove?(note.id)

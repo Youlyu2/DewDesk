@@ -51,12 +51,41 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var notesError: String?
     private var notesButton: ActionButton?
     private var notesMenuItems: [NSMenuItem] = []
+    private let replyObserver = ClaudeReplyObserver()
+    private let replyPanel = ReplyQueuePanelController()
+    private let replyMenus = ReplyQueueMenus()
+    /// Everything the scan found, ranked; nil while there is no list to show.
+    private var replyItems: [ReplyItem]?
+    private lazy var replyDismissals = ReplyDismissals(url: stateURL.deletingLastPathComponent()
+        .appendingPathComponent("reply-dismissed.json"))
+    private var replyButton: ActionButton?
+    /// How a conversation link leaves the app; replaced by `checkInteraction`.
+    private var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    /// False only in `checkInteraction`, which records panels instead of showing them.
+    private var presentsWindows = true
+    private var presented: [String] = []
+    private let whatsNewPanel = WhatsNewPanelController()
+    /// The menu bar's pointer to the update notes; hidden once they were opened.
+    private var whatsNewMenuItem: NSMenuItem?
+    private var replyGreeter = ReplyGreeter()
+    private let projectPanel = ProjectSyncPanelController()
+    private lazy var projectSync: ProjectSyncController = {
+        let folder = stateURL.deletingLastPathComponent()
+        let sessions = ClaudeReplyScanner { [:] }
+        return ProjectSyncController(roots: {
+            ProjectRoots.resolve(override: folder.appendingPathComponent("projects.json"), sessions: sessions)
+        })
+    }()
+    private lazy var devMachines = DevMachineMonitor(configURL: stateURL.deletingLastPathComponent()
+        .appendingPathComponent("machines.json"))
+    private lazy var workbenchMenus = WorkbenchMenus(projects: projectSync, machines: devMachines)
     private var world = SceneWorld()
     private var worldSettingsError: String?
     private let sceneSettings = ScreenSceneSettingsController()
     private var displaySettingsObserver: NSObjectProtocol?
     private let launchDemo: Bool
     private let launchWallpaper: Bool
+    private let launchHidden: Bool
     private let presentation = ScenePresentationController()
     private var simulator: TaskSimulator!
     private var codexSource: CodexLiveTaskSource?
@@ -100,10 +129,12 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var actionStatusLabel: NSTextField!
     private var stopActionButton: ActionButton!
     private var agentControl: AgentControlInbox?
+    /// 刘海岛: approvals, questions and session status for Claude Code / Codex.
     private var controlModePicker: NSSegmentedControl?
     private var gestureButtons: [NSButton] = []
 
-    init(stateURL: URL?, launchDemo: Bool, launchWallpaper: Bool = false) {
+    init(stateURL: URL?, launchDemo: Bool, launchWallpaper: Bool = false, launchHidden: Bool = false) {
+        self.launchHidden = launchHidden
         self.stateURL = stateURL ?? StateStore.defaultURL
         store = StateStore(url: self.stateURL)
         worldStore = WorldSettingsStore(url: self.stateURL.deletingLastPathComponent().appendingPathComponent("world-settings.json"))
@@ -121,6 +152,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         notesPanel.onAdd = { [weak self] text in self?.addPendingNote(text) }
         notesPanel.onRemove = { [weak self] id in self?.removePendingNote(id) }
         notesPanel.onUndo = { [weak self] in self?.undoPendingNoteRemoval() }
+        notesPanel.onPriority = { [weak self] id, level in self?.setPendingNotePriority(id, level) }
+        wireWorkbench()
         world = (try? worldStore.read()) ?? restored.world ?? SceneWorld()
         establishDisplayDefaults()
         sceneSettings.onChange = { [weak self] value in self?.saveWorld(value) }
@@ -155,6 +188,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         quickNoteHotKey.start { [weak self] in self?.openPendingNotes() }
         notesPanel.setQuickCaptureShortcutAvailable(quickNoteHotKey.isRegistered)
         presentation.onExitImmersive = { [weak self] in self?.openWindow() }
+        presentation.canOpenTask = { [weak self] task in self?.chatURL(for: task) != nil }
+        presentation.onOpenTask = { [weak self] task in self?.openChat(for: task) }
+        presentation.onOpenReplies = { [weak self] in self?.openReplyQueue() }
         presentation.onWallpaperChanged = { [weak self] enabled in self?.refreshWallpaperControls(enabled: enabled) }
         ambientActionsEnabled = true
         agentControl?.onChange = { [weak self] in
@@ -170,6 +206,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         update()
         if usesLiveSource { liveSource?.start() }
+        syncReplyWatching()
+        // The simulator's demo launch stays offline: no remote checks.
+        if !launchDemo { devMachines.start() }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
@@ -185,7 +224,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(openWindow), name: Notification.Name("local.virtualworkplace.openWindow"), object: stateURL.path)
-        openWindow()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(peekMenu), name: Notification.Name("local.virtualworkplace.peekMenu"), object: stateURL.path, suspensionBehavior: .deliverImmediately)
+        // --hidden starts in the menu bar only and leaves the frontmost app alone.
+        if !launchHidden { openWindow() }
         // The desktop-background choice survives restarts: an explicit
         // --wallpaper launch turns it on and is remembered like a toggle.
         if launchWallpaper { saveWallpaperPreference(true) }
@@ -205,6 +246,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if let displaySettingsObserver { NotificationCenter.default.removeObserver(displaySettingsObserver) }
         sceneSettings.close()
         notesPanel.close()
+        replyPanel.close()
+        projectPanel.close()
+        devMachines.stop()
+        replyObserver.stop()
         timer?.invalidate()
         scene?.stopAnimating()
         presentation.closeAll()
@@ -248,6 +293,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let inboxItem = viewMenu.addItem(withTitle: "门外待办", action: #selector(openPendingNotes), keyEquivalent: "2")
         inboxItem.target = self
         notesMenuItems.append(inboxItem)
+        viewMenu.addItem(replyMenus.makeItem())
+        viewMenu.addItem(workbenchMenus.makeProjectItem())
+        viewMenu.addItem(workbenchMenus.makeMachineItem())
         let captureItem = viewMenu.addItem(withTitle: "快速记录待办", action: #selector(openPendingNotes), keyEquivalent: "n")
         captureItem.keyEquivalentModifierMask = [.control, .option, .command]
         captureItem.target = self
@@ -265,6 +313,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         walkMenuItem = walk
         viewMenu.addItem(withTitle: "安装系统屏保…", action: #selector(installScreenSaver), keyEquivalent: "").target = self
         viewMenu.addItem(withTitle: "打开壁纸与屏保设置", action: #selector(openScreenSaverSettings), keyEquivalent: "").target = self
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(withTitle: WhatsNew.menuTitle, action: #selector(openWhatsNew), keyEquivalent: "").target = self
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
         NSApp.mainMenu = mainMenu
@@ -306,6 +356,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         inboxButton.toolTip = "写一条 note，来一位门外等候的访客"
         notesButton = inboxButton
         header.addArrangedSubview(inboxButton)
+        let repliesButton = ActionButton("待回复", symbol: "bubble.left.and.bubble.right") { [weak self] in self?.openReplyQueue() }
+        repliesButton.toolTip = "停下来等你回复的 Claude 会话"
+        replyButton = repliesButton
+        header.addArrangedSubview(repliesButton)
         wallpaperButton = ActionButton("桌面背景", symbol: "desktopcomputer") { [weak self] in self?.toggleWallpaper() }
         header.addArrangedSubview(wallpaperButton)
         header.addArrangedSubview(ActionButton("屏幕场景", symbol: "display.2") { [weak self] in self?.openSceneSettings() })
@@ -316,6 +370,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.addArrangedSubview(ActionButton("全屏", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in self?.toggleFullScreen() })
 
         scene = WorkplaceSceneView(frame: .zero)
+        scene.canOpenTask = { [weak self] task in self?.chatURL(for: task) != nil }
+        scene.onOpenTask = { [weak self] task in self?.openChat(for: task) }
+        scene.onOpenReplies = { [weak self] in self?.openReplyQueue() }
         scene.wantsLayer = true
         scene.layer?.cornerRadius = 18
         scene.layer?.masksToBounds = true
@@ -508,6 +565,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         statusItem.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "Dewdesk")
         let menu = NSMenu()
         sourceMenuTitle = menu.addItem(withTitle: "Dewdesk · Codex 实时", action: nil, keyEquivalent: "")
+        let news = menu.addItem(withTitle: "🆕 \(WhatsNew.menuTitle)", action: #selector(openWhatsNew), keyEquivalent: "")
+        news.target = self
+        news.isHidden = (presentationPreferences().whatsNewSeen ?? 0) >= WhatsNew.revision
+        whatsNewMenuItem = news
         menu.addItem(.separator())
         let open = menu.addItem(withTitle: "打开工位", action: #selector(openWindow), keyEquivalent: "")
         open.target = self
@@ -516,6 +577,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         inboxItem.keyEquivalentModifierMask = [.control, .option, .command]
         inboxItem.target = self
         notesMenuItems.append(inboxItem)
+        menu.addItem(replyMenus.makeItem())
+        menu.addItem(workbenchMenus.makeProjectItem())
+        menu.addItem(workbenchMenus.makeMachineItem())
         let demo = menu.addItem(withTitle: "播放 / 停止演示", action: #selector(toggleDemo), keyEquivalent: "")
         demo.target = self
         menu.addItem(withTitle: "使用 Codex 实时任务", action: #selector(useLiveTasks), keyEquivalent: "").target = self
@@ -541,6 +605,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         snapshot.action = currentAction.flatMap { $0.isActive(at: Date()) ? $0 : nil }
         snapshot.world = world
         snapshot.pendingNotes = notesInbox?.notes ?? []
+        snapshot.replyQueue = watchesReplies && replyItems != nil
+            ? Array(visibleReplies.prefix(ReplyItem.maximumItems)) : nil
         snapshot.employeeControlMode = agentControl?.mode
         snapshot.agentTimeline = agentControl?.timeline
         return snapshot
@@ -561,9 +627,154 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         update()
     }
 
+    /// The reply list follows the Claude source: with Codex or the simulator
+    /// selected, Claude's conversations are not read at all.
+    private var watchesReplies: Bool { usesLiveSource && liveOrigin == .claude }
+
+    private var visibleReplies: [ReplyItem] {
+        guard watchesReplies else { return [] }
+        return (replyItems ?? []).filter { !replyDismissals.hides($0) }
+    }
+
+    private var replyUnavailable: String? {
+        if !watchesReplies { return "切到「Claude 实时任务」后，这里列出等你回复的会话" }
+        return replyItems == nil ? "没有找到 Claude 桌面版的会话记录" : nil
+    }
+
+    private func syncReplyWatching() {
+        if watchesReplies { replyObserver.start() }
+        else { replyObserver.stop(); replyItems = nil; replyGreeter.reset() }
+    }
+
+    /// Connects the reply list, the projects and the development machines to
+    /// their panels and menus. Shared by a normal launch and `checkInteraction`.
+    private func wireWorkbench() {
+        replyPanel.onOpen = { [weak self] item in self?.openReply(item) }
+        replyPanel.onDismiss = { [weak self] item in self?.dismissReply(item) }
+        replyPanel.onRestore = { [weak self] in self?.restoreDismissedReplies() }
+        replyMenus.items = { [weak self] in self?.visibleReplies ?? [] }
+        replyMenus.unavailable = { [weak self] in self?.replyUnavailable }
+        replyMenus.onOpen = { [weak self] item in self?.openReply(item) }
+        replyMenus.onShowPanel = { [weak self] in self?.openReplyQueue() }
+        replyObserver.onUpdate = { [weak self] items in
+            guard let self, self.watchesReplies else { return }
+            self.replyItems = items
+            if let items { self.replyDismissals.prune(to: items) }
+            self.greetNewReplies()
+            self.update()
+        }
+        projectSync.onChange = { [weak self] in self?.refreshWorkbench() }
+        devMachines.onChange = { [weak self] in self?.refreshWorkbench() }
+        projectPanel.onSync = { [weak self] in self?.projectSync.syncAll() }
+        projectPanel.onFastForward = { [weak self] checkout in self?.projectSync.fastForward(checkout) }
+        projectPanel.onFastForwardAll = { [weak self] in self?.projectSync.fastForwardAll() }
+        projectPanel.onReveal = { checkout in
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: checkout.path, isDirectory: true)])
+        }
+        workbenchMenus.onShowProjects = { [weak self] in self?.openProjects() }
+        workbenchMenus.onEditMachines = { [weak self] in self?.editMachines() }
+    }
+
+    /// The character waves when a conversation newly starts waiting for an
+    /// answer. Conversations already waiting at launch, finished turns and
+    /// ignored ones do not count, and neither does anything under Agent control.
+    private func greetNewReplies(at now: Date = Date()) {
+        guard replyItems != nil else { replyGreeter.reset(); return }
+        let busy = currentAction != nil || agentControl?.mode == .agent
+        if replyGreeter.shouldGreet(visibleReplies, busy: busy, at: now) { playAction(.wave) }
+    }
+
+    private func refreshWorkbench() {
+        workbenchMenus.refresh()
+        projectPanel.update(repositories: projectSync.repositories, headline: projectSync.headline,
+                            activity: projectSync.activity, message: projectSync.message)
+    }
+
+    /// Diagnostic for `scripts/diagnose-menu.sh`: drops the menu bar menu open
+    /// for a moment so that it can be photographed, then closes it again.
+    @objc private func peekMenu() {
+        guard let button = statusItem?.button, let menu = statusItem.menu else { return }
+        let closer = Timer(timeInterval: 2.5, repeats: false) { _ in menu.cancelTracking() }
+        RunLoop.main.add(closer, forMode: .common)
+        button.performClick(nil)
+    }
+
+    /// Opening the notes once retires the menu bar's pointer to them, and the
+    /// character says hello.
+    @objc private func openWhatsNew() {
+        if presentsWindows { whatsNewPanel.show() } else { presented.append("whats-new") }
+        updatePresentationPreferences { $0.whatsNewSeen = WhatsNew.revision }
+        whatsNewMenuItem?.isHidden = true
+        if currentAction == nil { playAction(.wave) }
+    }
+
+    @objc private func openProjects() {
+        projectSync.refresh(maximumAge: 60)
+        refreshWorkbench()
+        if presentsWindows { projectPanel.show() } else { presented.append("projects") }
+    }
+
+    private func editMachines() {
+        do { try devMachines.ensureConfigFile() } catch { NSSound.beep(); return }
+        if !NSWorkspace.shared.open(devMachines.configURL) {
+            NSWorkspace.shared.activateFileViewerSelecting([devMachines.configURL])
+        }
+    }
+
+    @objc private func openReplyQueue() {
+        refreshReplyControls()
+        if presentsWindows { replyPanel.show() } else { presented.append("replies") }
+    }
+
+    private func openReply(_ item: ReplyItem) {
+        guard let url = item.link, openURL(url) else { NSSound.beep(); return }
+    }
+
+    private func dismissReply(_ item: ReplyItem) {
+        do { try replyDismissals.dismiss(item) } catch { NSSound.beep() }
+        update()
+    }
+
+    private func restoreDismissedReplies() {
+        do { try replyDismissals.restoreAll() } catch { NSSound.beep() }
+        update()
+    }
+
+    private func refreshReplyControls() {
+        let visible = visibleReplies
+        let waiting = ReplyQueueMenus.waiting(in: visible)
+        replyButton?.title = "待回复 \(waiting)"
+        replyButton?.toolTip = replyUnavailable ?? ReplyQueuePanelController.summary(for: visible)
+        replyMenus.refreshTitles()
+        // The menu bar icon carries the number of conversations waiting.
+        let badge = waiting > 0 ? " \(waiting)" : ""
+        if let button = statusItem?.button, button.title != badge {
+            button.title = badge
+            button.imagePosition = waiting > 0 ? .imageLeading : .imageOnly
+        }
+        let hidden = (replyItems ?? []).filter { replyDismissals.hides($0) }.count
+        replyPanel.update(items: visible, unavailable: replyUnavailable, hidden: watchesReplies ? hidden : 0)
+    }
+
+    /// Only live sessions have a conversation to open; simulated tasks do not.
+    private func chatURL(for task: WorkplaceTask) -> URL? {
+        usesLiveSource ? liveSource?.chatLink(for: task.id) : nil
+    }
+
+    private func openChat(for task: WorkplaceTask) {
+        guard let url = chatURL(for: task), openURL(url) else { NSSound.beep(); return }
+    }
+
     private func removePendingNote(_ id: String) {
         guard let notesInbox else { return }
         do { try notesInbox.remove(id: id); notesError = nil }
+        catch { notesError = error.localizedDescription }
+        update()
+    }
+
+    private func setPendingNotePriority(_ id: String, _ level: Int) {
+        guard let notesInbox else { return }
+        do { try notesInbox.setPriority(id: id, to: level); notesError = nil }
         catch { notesError = error.localizedDescription }
         update()
     }
@@ -649,6 +860,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             : "全局快捷键被占用或无法注册；请用 ⌘2 打开待办，⌘↩ 添加")
         for item in notesMenuItems { item.title = "\(notesTitle)（\(pendingCount)）" }
         notesPanel.update(snapshot: snapshot, error: notesError, canUndo: notesInbox?.canUndo ?? false)
+        refreshReplyControls()
         let modes = modeChoices
         if modePicker.segmentCount != modes.count { modePicker.segmentCount = modes.count }
         for (index, mode) in modes.enumerated() where modePicker.label(forSegment: index) != mode.1 {
@@ -811,6 +1023,154 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         return report
     }
 
+    /// Regression host for `--check-interaction`: builds the real menus, window
+    /// and panels without showing them and presses their real controls, the way
+    /// a person would. Conversation links are captured instead of opened; the
+    /// state folder, the project and the machine list are the caller's fixtures.
+    func checkInteraction() throws -> String {
+        var checks = 0, opened: [URL] = []
+        func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
+            checks += 1
+            if !value() { throw layoutError("Interaction check failed: \(message)") }
+        }
+        func view<T: NSView>(_ identifier: String, in root: NSView?) -> T? {
+            guard let root else { return nil }
+            if root.identifier?.rawValue == identifier, let match = root as? T { return match }
+            for child in root.subviews { if let match: T = view(identifier, in: child) { return match } }
+            return nil
+        }
+        func item(_ prefix: String, in menu: NSMenu?) -> NSMenuItem? {
+            for entry in menu?.items ?? [] {
+                if entry.title.hasPrefix(prefix) { return entry }
+                if let match = item(prefix, in: entry.submenu) { return match }
+            }
+            return nil
+        }
+        func choose(_ prefix: String, in menu: NSMenu?) throws {
+            guard let menu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix(prefix) && $0.isEnabled }) else {
+                throw layoutError("Interaction check failed: no enabled menu item \"\(prefix)\" in \(menu?.items.map(\.title) ?? [])")
+            }
+            menu.performActionForItem(at: index)
+        }
+        /// Confirms that a click at the button's centre would land on this very
+        /// button (nothing overlaps or clips it), then presses it. AppKit
+        /// buttons decide a real release from the live cursor position, which a
+        /// check must not move, so the press itself goes through `performClick`.
+        func press(_ button: NSButton?) throws {
+            guard let button, let window = button.window else { throw layoutError("Interaction check failed: a button to press is missing") }
+            window.contentView?.layoutSubtreeIfNeeded()
+            let center = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            guard window.contentView?.hitTest(center) === button, button.isEnabled, !button.isHiddenOrHasHiddenAncestor else {
+                throw layoutError("Interaction check failed: \(button.identifier?.rawValue ?? "button") is not what a click at its centre would hit")
+            }
+            button.performClick(nil)
+        }
+        func settle(_ what: String, _ done: () -> Bool) throws {
+            let deadline = Date().addingTimeInterval(90)
+            repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while !done() && Date() < deadline
+            if !done() { throw layoutError("Interaction check failed: timed out waiting for \(what)") }
+        }
+        openURL = { opened.append($0); return true }
+        presentsWindows = false
+        usesLiveSource = true
+        liveOrigin = .claude
+        simulator = TaskSimulator()
+        buildMenu()
+        buildWindow()
+        buildStatusItem()
+        wireWorkbench()
+
+        // The update notes: offered in the menu bar until opened once.
+        try expect(whatsNewMenuItem?.isHidden == false, "a fresh install points at the update notes")
+        try choose("🆕", in: statusItem.menu)
+        try expect(presented == ["whats-new"] && whatsNewMenuItem?.isHidden == true && currentAction?.kind == .wave
+                   && presentationPreferences().whatsNewSeen == WhatsNew.revision, "opening them waves once and retires the pointer for good")
+        try choose(WhatsNew.menuTitle, in: item("显示", in: NSApp.mainMenu)?.submenu ?? NSApp.mainMenu?.items.last?.submenu)
+        try expect(presented == ["whats-new", "whats-new"], "they stay reachable from the main menu")
+        presented.removeAll()
+        currentAction = nil
+
+        // Reply list: the header button, the menu bar badge, both menus and the panel.
+        let now = Date()
+        func reply(_ suffix: String, _ kind: ReplyItem.Kind, ago: TimeInterval) -> ReplyItem {
+            ReplyItem(id: "local_check-\(suffix)", title: "自检会话 \(suffix)", kind: kind, ask: "要继续吗？",
+                      since: now.addingTimeInterval(-ago), turn: "turn-\(suffix)")
+        }
+        let first = reply("a", .blocked, ago: 3600), second = reply("b", .question, ago: 7200)
+        replyItems = ReplyItem.ranked([first, second, reply("c", .finished, ago: 600), reply("d", .blocked, ago: 9 * 86_400)])
+        update(persist: false)
+        try expect(replyButton?.title == "待回复 2" && statusItem.button?.title == " 2", "the header button and the menu bar badge count current conversations")
+        for (name, menu) in [("menu bar", statusItem.menu), ("main", NSApp.mainMenu)] {
+            guard let root = item("待回复（2）", in: menu), let submenu = root.submenu else {
+                throw layoutError("Interaction check failed: no reply submenu in the \(name) menu")
+            }
+            replyMenus.menuNeedsUpdate(submenu)
+            opened.removeAll()
+            try choose("卡住等你 · 自检会话 a", in: submenu)
+            try expect(opened == [first.link!], "choosing a conversation in the \(name) menu opens exactly that conversation")
+            try choose("打开待回复清单", in: submenu)
+        }
+        try expect(presented == ["replies", "replies"], "both menus can bring up the list")
+        scene.onOpenReplies?()
+        try expect(presented.count == 3, "so can the room's reply screen")
+        let replyRoot = replyPanel.window?.contentView
+        opened.removeAll()
+        try press(view("reply-open:\(second.id)", in: replyRoot))
+        try expect(opened == [second.link!], "the panel's open button is where a click lands and opens its own conversation")
+        try press(view("reply-dismiss:\(first.id)", in: replyRoot))
+        try expect(replyButton?.title == "待回复 1" && statusItem.button?.title == " 1"
+                   && (view("reply-row:\(first.id)", in: replyRoot) as NSView?) == nil, "ignoring a row removes it everywhere")
+        let dismissed = stateURL.deletingLastPathComponent().appendingPathComponent("reply-dismissed.json")
+        try expect(FileManager.default.fileExists(atPath: dismissed.path), "and is remembered in the state folder")
+        (view("reply-restore", in: replyRoot) as NSButton?)?.performClick(nil)
+        try expect(replyButton?.title == "待回复 2" && (view("reply-row:\(first.id)", in: replyRoot) as NSView?) != nil, "restoring brings it back")
+
+        // Projects: scan on opening the menu, fetch from the menu, fast-forward from the panel.
+        guard let projectRoot = item("项目", in: statusItem.menu), let projectMenu = projectRoot.submenu else {
+            throw layoutError("Interaction check failed: no project submenu")
+        }
+        workbenchMenus.menuNeedsUpdate(projectMenu)
+        try settle("the first project scan") { !self.projectSync.isBusy && self.projectSync.checkoutCount > 0 }
+        try expect(projectSync.behindCount == 0 && projectRoot.title == "项目", "before a fetch the fixture looks level")
+        try choose("同步全部", in: projectMenu)
+        try settle("the fetch") { !self.projectSync.isBusy }
+        try expect(projectSync.behindCount == 1 && projectRoot.title == "项目（1 个落后）", "fetching from the menu reveals the commit the remote gained")
+        guard let behind = projectSync.repositories.flatMap(\.checkouts).first(where: \.canFastForward) else {
+            throw layoutError("Interaction check failed: the fixture checkout cannot fast-forward")
+        }
+        try choose("打开项目清单", in: projectMenu)
+        try expect(presented.last == "projects", "the project list opens from the menu")
+        let projectPanelRoot = projectPanel.window?.contentView
+        guard let forward: NSButton = view("project-forward:\(behind.path)", in: projectPanelRoot) else {
+            throw layoutError("Interaction check failed: the panel offers no fast-forward for \(behind.name)")
+        }
+        try press(forward)
+        try settle("the fast-forward") { !self.projectSync.isBusy }
+        try expect(projectSync.behindCount == 0 && projectSync.message?.contains("已快进") == true && projectRoot.title == "项目",
+                   "pressing the panel's fast-forward button moves the clean branch to its upstream")
+        try expect((view("project-forward:\(behind.path)", in: projectPanelRoot) as NSButton?) == nil, "and the button is gone afterwards")
+
+        // Development machines: check now and the keep-alive switch.
+        guard let machineRoot = item("开发机", in: statusItem.menu), let machineMenu = machineRoot.submenu else {
+            throw layoutError("Interaction check failed: no machine submenu")
+        }
+        devMachines.reload()
+        workbenchMenus.menuNeedsUpdate(machineMenu)
+        try choose("立即检查", in: machineMenu)
+        try settle("the machine check") { !self.devMachines.isChecking && !self.devMachines.health.isEmpty }
+        try expect(machineMenu.items.first?.title.hasPrefix("🔴 自检机器 · 连不上") == true && machineRoot.title == "开发机（1 台有问题）",
+                   "a machine that cannot be reached turns red in the menu: \(machineMenu.items.first?.title ?? "-")")
+        try choose("     没有会话时自动拉起一个", in: machineMenu)
+        try settle("the check after switching keep-alive on") { !self.devMachines.isChecking }
+        try expect(devMachines.machines.first?.keepAlive == true && item("     没有会话时自动拉起一个", in: machineMenu)?.state == .on,
+                   "the keep-alive switch is saved and shown")
+        try choose("     没有会话时自动拉起一个", in: machineMenu)
+        try settle("the check after switching keep-alive off") { !self.devMachines.isChecking }
+        try expect(devMachines.machines.first?.keepAlive == nil, "and switches off again")
+        statusItem.map { NSStatusBar.system.removeStatusItem($0) }
+        return "PASS: \(checks) interaction checks through the app's real menus, buttons and panels"
+    }
+
     private func layoutError(_ message: String) -> NSError {
         NSError(domain: "VirtualWorkplace.Layout", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
@@ -849,6 +1209,15 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             title.toolTip = usesLiveSource ? "\(task.title)\n来源：\(task.sourceLabel)" : task.title
             header.addArrangedSubview(title)
             header.addArrangedSubview(spacer())
+            if chatURL(for: task) != nil {
+                let open = ActionButton("", symbol: "arrow.up.forward.app") { [weak self] in self?.openChat(for: task) }
+                open.bezelStyle = .inline
+                open.isBordered = false
+                open.toolTip = "在 \(liveAgent) 里打开这个会话；点场景里它的屏幕也一样"
+                open.setAccessibilityLabel("打开会话：\(task.title)")
+                open.widthAnchor.constraint(equalToConstant: 20).isActive = true
+                header.addArrangedSubview(open)
+            }
             if !usesLiveSource {
                 let close = ActionButton("", symbol: "xmark") { [weak self] in self?.mutate { $0.removeTask(id: task.id) } }
                 close.bezelStyle = .inline
@@ -965,6 +1334,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         usesLiveSource = live
         liveOrigin = target
         hasBuiltTasks = false
+        syncReplyWatching()
         if live {
             if preferences.mode == .automatic {
                 liveSource?.setMode(preferences.preferredPosture == .standing ? .standing : .sitting, at: Date())
@@ -1004,6 +1374,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private struct PresentationPreferences: Codable {
         var wallpaperEnabled = false
         var keepAwake: KeepAwake.Mode?
+        var batterySleepMinutes: Int?
+        /// The revision of the update notes the person has opened.
+        var whatsNewSeen: Int?
         init() {}
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -1011,12 +1384,21 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             // An unknown mode from a newer build falls back to the default instead of losing the file.
             keepAwake = (try? values.decodeIfPresent(String.self, forKey: .keepAwake)).flatMap { $0 }
                 .flatMap(KeepAwake.Mode.init(rawValue:))
+            batterySleepMinutes = (try? values.decodeIfPresent(Int.self, forKey: .batterySleepMinutes)).flatMap { $0 }
+            whatsNewSeen = (try? values.decodeIfPresent(Int.self, forKey: .whatsNewSeen)).flatMap { $0 }
         }
     }
-    private lazy var companionMenus = CompanionMenus(
-        stateDirectory: stateURL.deletingLastPathComponent(),
-        keepAwakeMode: presentationPreferences().keepAwake ?? .system
-    ) { [weak self] mode in self?.updatePresentationPreferences { $0.keepAwake = mode } }
+    private lazy var companionMenus: CompanionMenus = {
+        let menus = CompanionMenus(
+            stateDirectory: stateURL.deletingLastPathComponent(),
+            keepAwakeMode: presentationPreferences().keepAwake ?? .system,
+            batterySleepMinutes: presentationPreferences().batterySleepMinutes ?? 0
+        ) { [weak self] mode in self?.updatePresentationPreferences { $0.keepAwake = mode } }
+        menus.saveBatterySleep = { [weak self] minutes in
+            self?.updatePresentationPreferences { $0.batterySleepMinutes = minutes }
+        }
+        return menus
+    }()
     private var presentationPreferencesURL: URL {
         stateURL.deletingLastPathComponent().appendingPathComponent("presentation-settings.json")
     }
@@ -1139,5 +1521,20 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         view.setContentHuggingPriority(.init(1), for: vertical ? .vertical : .horizontal)
         view.setContentCompressionResistancePriority(.init(1), for: vertical ? .vertical : .horizontal)
         return view
+    }
+}
+
+/// Where the person's projects are. A hand-written `projects.json`
+/// (`{"roots": ["/path", …]}`) wins; otherwise the folders that recent Claude
+/// desktop conversations work in.
+enum ProjectRoots {
+    private struct Override: Decodable { var roots: [String] }
+    static func resolve(override: URL, sessions: ClaudeReplyScanner, now: Date = Date()) -> [String] {
+        if let size = (try? override.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 64 * 1024,
+           let data = try? Data(contentsOf: override), let saved = try? JSONDecoder().decode(Override.self, from: data) {
+            let roots = saved.roots.filter { $0.hasPrefix("/") }.prefix(32)
+            if !roots.isEmpty { return Array(roots) }
+        }
+        return Array(sessions.workingFolders(at: now).prefix(32))
     }
 }

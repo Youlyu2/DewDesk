@@ -13,6 +13,8 @@ struct CodexObservedSession: Equatable {
     var startedAt: Date? = nil
     var hostID: String = "local"
     var hostName: String? = nil
+    /// A link the agent's own app opens on this conversation, when it has one.
+    var chatLink: String? = nil
 
     var identity: String { CodexThreadIdentity.key(threadID: id, hostID: hostID) }
 }

@@ -87,8 +87,18 @@ struct ClaudeTranscriptAccumulator {
                 default: continue
                 }
             }
+            // The desktop app never writes turn_duration; there the model's own
+            // normal stop is the only record that a turn finished. Tool calls
+            // stop with "tool_use", cut-off answers with "max_tokens".
+            if message?["stop_reason"] as? String == "end_turn" { endTurn(at: date, completed: true) }
         case "system":
-            if row["subtype"] as? String == "turn_duration" { endTurn(at: date, completed: true) }
+            switch row["subtype"] as? String {
+            case "turn_duration": endTurn(at: date, completed: true)
+            case "stop_hook_summary":
+                // A stop hook that refuses the stop sends the model back to work.
+                if row["preventedContinuation"] as? Bool == true, ended { ended = false; completed = false }
+            default: break
+            }
         default: return
         }
     }
@@ -232,6 +242,12 @@ final class ClaudeTranscriptReader {
     }
 }
 
+struct ClaudeDesktopLiveState: Equatable {
+    enum Run: Int { case idle = 0, waiting = 1, busy = 2 }
+    var run: Run
+    var updatedAt: Date
+}
+
 /// One pass over the Claude Code session registry (`sessions/<pid>.json`).
 /// The registry supplies identity and run state; the transcript only adds
 /// phase, tool name, visible progress and the turn clock. Nothing is written
@@ -277,6 +293,7 @@ final class ClaudeSessionScanner {
         var nameIsDerived: Bool
         var status: String
         var updatedAt: Double
+        var hostSession: String?
     }
 
     private func scanOnce(at now: Date) -> CodexObservationResult {
@@ -323,6 +340,9 @@ final class ClaudeSessionScanner {
             session.executionDetails = observation?.details
             session.startedAt = observation?.startedAt
             if !busy, !waiting, observation?.turnCompleted == true { session.turnStatus = "completed" }
+            // The desktop app opens one of its own sessions from this link;
+            // a session in a terminal has no window of its own to open.
+            session.chatLink = entry.hostSession.map { "claude://code/continue?session=\($0)" }
             sessions.append(session)
         }
         sessions.sort { $0.id < $1.id }
@@ -348,7 +368,28 @@ final class ClaudeSessionScanner {
         return Entry(sessionID: sessionID, cwd: row["cwd"] as? String ?? "", name: name,
                      nameIsDerived: (row["nameSource"] as? String ?? "derived") == "derived",
                      status: row["status"] as? String ?? "idle",
-                     updatedAt: (row["statusUpdatedAt"] as? NSNumber ?? row["updatedAt"] as? NSNumber)?.doubleValue ?? 0)
+                     updatedAt: (row["statusUpdatedAt"] as? NSNumber ?? row["updatedAt"] as? NSNumber)?.doubleValue ?? 0,
+                     hostSession: (row["hostSessionId"] as? String).flatMap { Self.isDesktopSessionID($0) ? $0 : nil })
+    }
+
+    /// The only shape the desktop app accepts in its session link.
+    static func isDesktopSessionID(_ value: String) -> Bool { ReplyItem.isSessionID(value) }
+
+    /// Run state of every desktop-app conversation that has a live process,
+    /// by the app's own session id. A conversation can have several processes
+    /// over time; a working one outranks one waiting on a dialog, then idle.
+    func desktopStates() -> [String: ClaudeDesktopLiveState] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: sessionsRoot.path) else { return [:] }
+        var states: [String: ClaudeDesktopLiveState] = [:]
+        for name in names.filter({ $0.hasSuffix(".json") }).sorted().prefix(Self.maximumRegistryFiles) {
+            guard let entry = entry(at: sessionsRoot.appendingPathComponent(name)), let host = entry.hostSession else { continue }
+            let run: ClaudeDesktopLiveState.Run = entry.status == "busy" ? .busy : entry.status == "waiting" ? .waiting : .idle
+            let state = ClaudeDesktopLiveState(run: run, updatedAt: Date(timeIntervalSince1970: entry.updatedAt / 1000))
+            if let old = states[host], old.run.rawValue > run.rawValue
+                || (old.run == run && old.updatedAt >= state.updatedAt) { continue }
+            states[host] = state
+        }
+        return states
     }
 
     private static func isSafeID(_ value: String) -> Bool {

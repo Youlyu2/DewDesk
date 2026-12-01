@@ -339,6 +339,31 @@ import AppKit
         click("pending-note-link:manual-link", in: linkedRoot)
         expect(opened.count == 2 && view("pending-note-message", in: linkedRoot, as: NSTextField.self).stringValue.contains("无法打开"),
                "a failed open is reported instead of silently ignored")
+        var priorityChanges: [String] = []
+        linked.onPriority = { id, level in priorityChanges.append("\(id)=\(level)") }
+        linkedSnapshot.pendingNotes = [
+            PendingNote(id: "manual-plain", text: "没有链接的便签", createdAt: now.addingTimeInterval(-600), slot: 2),
+            PendingNote(id: "lark-om_1", text: "看下 MR", createdAt: now, slot: 0, priority: nil, heat: 9),
+            PendingNote(id: "manual-low", text: "有空再说", createdAt: now.addingTimeInterval(-9000), slot: 3, priority: 0),
+            PendingNote(id: "manual-link", text: "线上报警", createdAt: now, slot: 1, priority: 2)]
+        linked.update(snapshot: linkedSnapshot, error: nil, canUndo: false)
+        let rowOrder = descendants(linkedRoot).compactMap { $0.identifier?.rawValue }
+            .filter { $0.hasPrefix("pending-note-row:") }.map { String($0.dropFirst("pending-note-row:".count)) }
+        expect(rowOrder == ["manual-link", "lark-om_1", "manual-plain", "manual-low"],
+               "rows are listed by priority, then discussion heat, then waiting time")
+        expect(view("pending-note-rank:manual-link", in: linkedRoot, as: NSTextField.self).stringValue == "第 1 位 · P0"
+               && view("pending-note-rank:lark-om_1", in: linkedRoot, as: NSTextField.self).stringValue == "第 2 位 · 近一天讨论 9 条"
+               && view("pending-note-rank:manual-plain", in: linkedRoot, as: NSTextField.self).stringValue == "第 3 位"
+               && view("pending-note-rank:manual-low", in: linkedRoot, as: NSTextField.self).stringValue == "第 4 位 · P2",
+               "each row says where it stands and why")
+        click("pending-note-priority:manual-plain", in: linkedRoot)
+        click("pending-note-priority:manual-link", in: linkedRoot)
+        click("pending-note-priority:manual-low", in: linkedRoot)
+        expect(priorityChanges == ["manual-plain=2", "manual-link=0", "manual-low=1"]
+               && view("pending-note-priority:manual-link", in: linkedRoot, as: NSButton.self).title == "优先级：P0"
+               && view("pending-note-priority:manual-plain", in: linkedRoot, as: NSButton.self).title == "优先级：P1"
+               && view("pending-note-priority:manual-low", in: linkedRoot, as: NSButton.self).title == "优先级：P2",
+               "the priority button cycles P1 → P0 → P2 → P1 and reports, never edits on its own")
         linked.close()
         print("PASS: \(checks) pending-note panel, exact-copy, launch failure, draft preservation and lifecycle checks; no real clipboard, app launch or state writes")
     }

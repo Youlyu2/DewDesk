@@ -348,6 +348,9 @@ struct SceneSnapshot: Codable, Equatable {
     /// Personal notes never occupy a Codex task slot or drive employee posture.
     /// Optional so snapshots from before notes were introduced remain readable.
     var pendingNotes: [PendingNote]? = nil
+    /// Claude desktop conversations waiting for the person, already ranked.
+    /// Nil when that list is not being watched (other sources, older snapshots).
+    var replyQueue: [ReplyItem]? = nil
 
     static func empty(now: Date = Date()) -> SceneSnapshot {
         SceneSnapshot(mode: .automatic, preferredPosture: .sitting, tasks: [],
@@ -590,5 +593,109 @@ final class TaskSimulator: TaskSource {
         default: break
         }
         refreshIdle(at: now)
+    }
+}
+
+/// A Claude desktop conversation that has stopped and is waiting for its
+/// person. Titles and questions are bounded display text; nothing here is
+/// ever sent back to the conversation.
+struct ReplyItem: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable, CaseIterable {
+        /// A permission prompt or a question dialog is open right now.
+        case approval
+        /// The last turn ended on a decision only the person can make.
+        case blocked
+        /// The last turn finished and closed by asking what to do next.
+        case question
+        /// The last turn finished and the conversation was not opened since.
+        case finished
+    }
+    /// The desktop app's own session id (`local_…`).
+    var id: String
+    var title: String
+    var kind: Kind
+    /// What was asked, or for a finished turn what it ended with.
+    var ask: String? = nil
+    /// When the conversation started waiting.
+    var since: Date
+    /// Names the turn, so that ignoring an item lasts only until the next one.
+    var turn: String
+
+    static let maximumItems = 64
+    static let maximumTitle = 160
+    static let maximumAsk = 240
+    static let maximumTurn = 128
+
+    var needsReply: Bool { kind != .finished }
+
+    /// A question left unanswered for days has most likely been set aside.
+    /// It stays listed, further down, and no longer counts toward the badge.
+    static let currentWindow: TimeInterval = 3 * 86_400
+    func isCurrent(at now: Date = Date()) -> Bool {
+        kind == .approval || now.timeIntervalSince(since) <= Self.currentWindow
+    }
+
+    /// What is waiting now, what merely finished, and what has waited for days.
+    static func grouped(_ items: [ReplyItem], at now: Date = Date()) -> (current: [ReplyItem], finished: [ReplyItem], earlier: [ReplyItem]) {
+        (items.filter { $0.needsReply && $0.isCurrent(at: now) }, items.filter { !$0.needsReply },
+         items.filter { $0.needsReply && !$0.isCurrent(at: now) })
+    }
+
+    var kindLabel: String {
+        switch kind {
+        case .approval: return "等你确认"
+        case .blocked: return "卡住等你"
+        case .question: return "问了下一步"
+        case .finished: return "做完待查看"
+        }
+    }
+
+    /// The only shape the desktop app accepts in its session link.
+    static func isSessionID(_ value: String) -> Bool {
+        guard value.hasPrefix("local_") else { return false }
+        let rest = value.dropFirst("local_".count)
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
+        return (1...64).contains(rest.utf8.count) && rest.unicodeScalars.allSatisfy { $0.isASCII && allowed.contains($0) }
+    }
+
+    /// Opens the conversation in the Claude desktop app.
+    var link: URL? {
+        Self.isSessionID(id) ? URL(string: "claude://code/continue?session=\(id)") : nil
+    }
+
+    func waited(at now: Date = Date()) -> String {
+        let seconds = max(0, now.timeIntervalSince(since))
+        if seconds < 60 { return "刚刚" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) 分钟前" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) 小时前" }
+        return "\(Int(seconds / 86_400)) 天前"
+    }
+
+    private var tier: Int {
+        switch kind {
+        case .approval: return 0
+        case .blocked: return 1
+        case .question: return 2
+        case .finished: return 3
+        }
+    }
+
+    /// An open dialog first, then stalled work, then optional next steps, then
+    /// finished turns; within each, whatever stopped most recently. The id
+    /// makes the order total and stable.
+    static func outranks(_ a: ReplyItem, _ b: ReplyItem) -> Bool {
+        if a.tier != b.tier { return a.tier < b.tier }
+        if a.since != b.since { return a.since > b.since }
+        return a.id < b.id
+    }
+
+    static func ranked(_ items: [ReplyItem]) -> [ReplyItem] { items.sorted(by: outranks) }
+
+    static func isValid(_ items: [ReplyItem]) -> Bool {
+        items.count <= maximumItems && Set(items.map(\.id)).count == items.count && items.allSatisfy { item in
+            isSessionID(item.id) && !item.title.isEmpty && item.title.count <= maximumTitle
+                && (item.ask.map { !$0.isEmpty && $0.count <= maximumAsk } ?? true)
+                && !item.turn.isEmpty && item.turn.utf8.count <= maximumTurn
+        }
     }
 }

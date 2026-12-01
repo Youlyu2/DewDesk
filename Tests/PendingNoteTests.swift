@@ -175,6 +175,36 @@ enum PendingNoteTests {
         }
         writers.wait()
         expect(!writerFailed.read() && !partialRead, "concurrent readers only observe complete old or new arrays")
+        // Queue order: priority, then discussion heat, then the longest wait.
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func queued(_ id: String, _ priority: Int?, _ heat: Int?, _ age: TimeInterval) -> PendingNote {
+            PendingNote(id: id, text: id, createdAt: base.addingTimeInterval(-age), slot: nil, priority: priority, heat: heat)
+        }
+        let queue = [queued("old-plain", nil, nil, 9000), queued("hot", nil, 12, 60), queued("low-hot", 0, 99, 9999),
+                     queued("urgent-new", 2, 0, 10), queued("urgent-hot", 2, 5, 5), queued("warm", 1, 3, 300),
+                     queued("plain", nil, 0, 100)]
+        expect(PendingNote.ranked(queue).map(\.id)
+               == ["urgent-hot", "urgent-new", "hot", "warm", "old-plain", "plain", "low-hot"],
+               "notes queue by priority, then heat, then waiting time")
+        expect(PendingNote.ranked([queued("lark-single", nil, 1, 60), queued("handwritten", nil, nil, 600)]).map(\.id)
+               == ["handwritten", "lark-single"] && queued("x", nil, 1, 0).discussionHeat == 0 && queued("x", nil, 2, 0).discussionHeat == 2,
+               "one message is not a discussion: it neither shows nor jumps the queue")
+        expect(PendingNote.ranked(queue.reversed()).map(\.id) == PendingNote.ranked(queue).map(\.id),
+               "queue order does not depend on file order")
+        expect(queued("a", 7, -3, 0).priorityLevel == 2 && queued("a", -4, nil, 0).priorityLevel == 0
+               && queued("a", 7, -3, 0).heatLevel == 0 && queued("a", nil, nil, 0).priorityLevel == 1,
+               "out-of-range levels from another writer are clamped, absent means normal")
+        let unranked = try JSONDecoder().decode([PendingNote].self,
+            from: Data(#"[{"id":"n1","text":"旧文件","createdAt":700000000,"slot":0}]"#.utf8))
+        let reencoded = String(decoding: try JSONEncoder().encode(unranked), as: UTF8.self)
+        expect(unranked[0].priority == nil && unranked[0].heat == nil
+               && !reencoded.contains("priority") && !reencoded.contains("heat"),
+               "files written before priorities still load and are not rewritten with empty fields")
+        let watcherNotes = try JSONDecoder().decode([PendingNote].self,
+            from: Data(#"[{"id":"lark-om_1","text":"看 MR","createdAt":700000000,"slot":0,"priority":2,"heat":14}]"#.utf8))
+        expect(watcherNotes[0].priorityLevel == 2 && watcherNotes[0].heatLevel == 14
+               && (try? JSONDecoder().decode([PendingNote].self, from: JSONEncoder().encode(watcherNotes))) == watcherNotes,
+               "priority and heat from the Lark watcher survive a round trip")
         print("PASS: \(checks) pending-note model, persistence, compatibility and elapsed-time checks")
     }
 }

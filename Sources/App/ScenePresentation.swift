@@ -15,6 +15,10 @@ private final class ImmersiveWindow: NSWindow {
 /// Owns only this app's presentation windows. Desktop pictures and system settings
 /// remain untouched, so disabling the mode immediately reveals the user's wallpaper.
 final class ScenePresentationController {
+    /// Clicking a task's monitor in the immersive view; the desktop wallpaper stays inert.
+    var canOpenTask: ((WorkplaceTask) -> Bool)?
+    var onOpenTask: ((WorkplaceTask) -> Void)?
+    var onOpenReplies: (() -> Void)?
     private var immersiveWindow: ImmersiveWindow?
     private var immersiveScene: WorkplaceSceneView?
     private var desktopWindows: [NSWindow] = []
@@ -71,6 +75,9 @@ final class ScenePresentationController {
         scene.viewport = DisplaySceneRouting.viewport(for: screen, world: snapshot.world ?? SceneWorld())
         scene.autoresizingMask = [.width, .height]
         scene.maximumFramesPerSecond = 30
+        scene.canOpenTask = canOpenTask
+        scene.onOpenTask = onOpenTask
+        scene.onOpenReplies = onOpenReplies
         window.contentView = scene
         window.onExit = { [weak self] in self?.hideImmersive(returnToControls: true) }
         immersiveWindow = window

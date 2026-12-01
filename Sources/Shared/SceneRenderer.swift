@@ -80,6 +80,50 @@ enum SceneRenderer {
         return CGRect(x: 836 - display.width / (2 * scale), y: 470.5 - display.height / (2 * scale),
                       width: display.width / scale, height: display.height / scale)
     }
+    /// The room is drawn on a 1672×941 plate that fills or fits the view.
+    static func roomPlacement(in bounds: CGRect) -> (scale: CGFloat, origin: CGPoint) {
+        let fillsDisplay = (1.50...1.90).contains(bounds.width / max(1, bounds.height))
+        let scale = fillsDisplay ? max(bounds.width / 1672, bounds.height / 941)
+            : min(bounds.width / 1672, bounds.height / 941)
+        return (scale, CGPoint(x: bounds.midX - 836 * scale, y: bounds.midY - 470.5 * scale))
+    }
+
+    /// Each task's monitor in view coordinates. Only the cabin room has
+    /// monitors; the garden and the underwater scenes have none to click.
+    static func taskScreens(in bounds: CGRect, snapshot: SceneSnapshot,
+                            background: WorkplaceBackground) -> [(task: WorkplaceTask, rect: CGRect)] {
+        guard background == .room, snapshot.world?.theme != .underwater,
+              bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0 else { return [] }
+        let placement = roomPlacement(in: bounds)
+        return snapshot.tasks.compactMap { task in
+            guard let plate = FullscreenWorkplaceScene.screenHitRect(slot: task.slot) else { return nil }
+            let rect = CGRect(x: placement.origin.x + plate.minX * placement.scale,
+                              y: placement.origin.y + plate.minY * placement.scale,
+                              width: plate.width * placement.scale, height: plate.height * placement.scale)
+            return (task, rect.intersection(bounds))
+        }.filter { !$0.rect.isEmpty }
+    }
+
+    /// The "需要你处理" screen, while it is the reply list: the third base
+    /// monitor has no task on it and the list is being watched.
+    static func replyScreen(in bounds: CGRect, snapshot: SceneSnapshot, background: WorkplaceBackground) -> CGRect? {
+        let slot = FullscreenWorkplaceScene.replyOverviewSlot
+        guard background == .room, snapshot.world?.theme != .underwater, snapshot.replyQueue != nil,
+              snapshot.isFresh(), !snapshot.tasks.contains(where: { $0.slot == slot }),
+              bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0,
+              let plate = FullscreenWorkplaceScene.screenHitRect(slot: slot) else { return nil }
+        let placement = roomPlacement(in: bounds)
+        let rect = CGRect(x: placement.origin.x + plate.minX * placement.scale,
+                          y: placement.origin.y + plate.minY * placement.scale,
+                          width: plate.width * placement.scale, height: plate.height * placement.scale).intersection(bounds)
+        return rect.isEmpty ? nil : rect
+    }
+
+    static func task(at point: CGPoint, in bounds: CGRect, snapshot: SceneSnapshot,
+                     background: WorkplaceBackground) -> WorkplaceTask? {
+        taskScreens(in: bounds, snapshot: snapshot, background: background).first { $0.rect.contains(point) }?.task
+    }
+
     static func draw(in c: CGContext, bounds: CGRect, snapshot sourceSnapshot: SceneSnapshot, time: TimeInterval,
                      reduceMotion: Bool, animation: SceneAnimation? = nil, now: Date = Date(),
                      background: WorkplaceBackground = .room, viewport: WorldViewport? = nil) {

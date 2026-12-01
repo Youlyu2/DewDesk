@@ -26,6 +26,12 @@ struct PendingNote: Codable, Equatable, Identifiable {
     var text: String
     var createdAt: Date
     var slot: Int? = nil
+    /// 2 = high, 1 = normal (also when absent), 0 = low. Set by the user in the
+    /// panel, or by the Lark watcher's judge for notes it files.
+    var priority: Int? = nil
+    /// Messages in the note's Lark conversation over the last day, kept current
+    /// by the watcher service. Hand-written notes have none.
+    var heat: Int? = nil
 
     /// Number of hand-drawn visitor looks. Notes themselves are unlimited:
     /// seats beyond the first eight join a crowd and reuse these looks.
@@ -59,6 +65,34 @@ struct PendingNote: Codable, Equatable, Identifiable {
             }
         }
     }
+
+    static let highPriority = 2, normalPriority = 1, lowPriority = 0
+    /// Out-of-range values from another writer are read as the nearest level
+    /// instead of rejecting the whole file.
+    var priorityLevel: Int { min(Self.highPriority, max(Self.lowPriority, priority ?? Self.normalPriority)) }
+    var heatLevel: Int { min(9_999, max(0, heat ?? 0)) }
+    /// A single message is the request itself, not a discussion: it is neither
+    /// shown nor allowed to move a note ahead of hand-written ones.
+    static let minimumDiscussionHeat = 2
+    var discussionHeat: Int { heatLevel >= Self.minimumDiscussionHeat ? heatLevel : 0 }
+    var priorityLabel: String {
+        switch priorityLevel {
+        case Self.highPriority: return "P0"
+        case Self.lowPriority: return "P2"
+        default: return "P1"
+        }
+    }
+
+    /// Queue order: priority first, then how lively the discussion is, then
+    /// who has waited longest. The id makes the order total and stable.
+    static func outranks(_ a: PendingNote, _ b: PendingNote) -> Bool {
+        if a.priorityLevel != b.priorityLevel { return a.priorityLevel > b.priorityLevel }
+        if a.discussionHeat != b.discussionHeat { return a.discussionHeat > b.discussionHeat }
+        if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
+        return a.id < b.id
+    }
+
+    static func ranked(_ notes: [PendingNote]) -> [PendingNote] { notes.sorted(by: outranks) }
 
     /// Notes filed by the Lark watcher carry this id prefix; everything else is hand-written.
     var isFromLark: Bool { id.hasPrefix("lark-") }
