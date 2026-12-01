@@ -69,6 +69,16 @@ THREAD_CAP = 15          # context messages per chat per poll
 BATCH_CAP = 40           # messages shown to the judge at once
 REMIND_AFTER = 900       # watch mode: re-announce an unacked inbox after 15 min
 MAX_ATTEMPTS = 3         # daemon: give up on a message the judge never acks
+HEAT_WINDOW = 24 * 3600  # discussion heat = messages in the visitor's conversation over the last day
+HEAT_CAP = 500           # timestamps remembered per conversation
+PRIORITIES = {"p0": 2, "p1": 1, "p2": 0}          # PendingNote.priority; p1 is stored as absent
+PRIORITY_ALIASES = {"high": "p0", "normal": "p1", "low": "p2"}   # the names used before P0/P1/P2
+
+
+def priority_level(value: str) -> str:
+    """argparse type: p0/p1/p2 in any case; the older names still work."""
+    key = value.strip().lower()
+    return PRIORITY_ALIASES.get(key, key)
 # Triage runs on Opus by the user's choice; Fable is kept for development.
 DEFAULT_JUDGE_MODEL = "claude-opus-5-5"
 # What the app's model menu offers. Deliberately no Haiku-class model: the
@@ -168,6 +178,7 @@ def load_state() -> dict:
     s.setdefault("muted_chats", [])
     s.setdefault("last_announce", 0)
     s.setdefault("usage", {})        # {"day": "YYYY-MM-DD", "runs": n, "cost_usd": x}
+    s.setdefault("activity", {})     # conversation scope -> message times (epoch) within HEAT_WINDOW
     return s
 
 
@@ -176,6 +187,9 @@ def save_state(s: dict) -> None:
     s["log"] = s["log"][-300:]
     s["done"] = s["done"][-200:]
     s["dead"] = s["dead"][-200:]
+    floor = now() - HEAT_WINDOW
+    s["activity"] = {k: kept for k, v in s.get("activity", {}).items()
+                     if (kept := sorted(t for t in v if t >= floor)[-HEAT_CAP:])}
     atomic_write(STATE, json.dumps(s, ensure_ascii=False, indent=1).encode())
 
 
@@ -300,15 +314,55 @@ def tracked_scopes(state: dict) -> set[str]:
     return scopes - {None}
 
 
+def note_activity(state: dict, scope: str | None, when: float) -> None:
+    if scope:
+        state["activity"].setdefault(scope, []).append(int(when))
+
+
+def apply_heat(notes: list[dict], state: dict) -> bool:
+    """Write each Lark visitor's discussion heat onto its note. True when something changed.
+    Hand-written notes are left alone."""
+    floor, changed = now() - HEAT_WINDOW, False
+    for n in notes:
+        meta = state["meta"].get(n.get("id"))
+        if not meta or not str(n.get("id", "")).startswith(ID_PREFIX):
+            continue
+        scope = scope_of(meta.get("chat_id"), meta.get("chat_type"), meta.get("link"))
+        heat = sum(1 for t in state["activity"].get(scope, []) if t >= floor) if scope else 0
+        if int(n.get("heat") or 0) != heat:
+            changed = True
+            if heat:
+                n["heat"] = heat
+            else:
+                n.pop("heat", None)
+    return changed
+
+
+def sync_heat() -> bool:
+    with locked():
+        notes, state = read_notes(), load_state()
+        if not apply_heat(notes, state):
+            return False
+        write_notes(notes)
+    return True
+
+
 def poll_once(lookback: float) -> tuple[int, int]:
     """Search new messages and file candidates into the inbox. Returns (new, pending)."""
     me = whoami()
     with locked():
-        checkpoint = load_state()["checkpoint"]
+        first = load_state()
+    checkpoint = first["checkpoint"]
     end = now()
     start = (checkpoint - OVERLAP) if checkpoint else end - lookback
     start = max(start, end - MAX_LOOKBACK)
     messages = search(start, end)          # network, outside the lock
+    earlier = None
+    if first.get("activity_since") is None and start > end - HEAT_WINDOW:
+        try:                               # once: seed discussion heat with the day before this poll
+            earlier = search(end - HEAT_WINDOW, start)
+        except Exception as e:
+            log(f"heat backfill postponed: {e}")
     with locked():
         state = load_state()
         seen, inbox = set(state["seen"]), state["inbox"]
@@ -325,6 +379,17 @@ def poll_once(lookback: float) -> tuple[int, int]:
         def scope(m: dict) -> str | None:
             return scope_of(m.get("chat_id"), m.get("chat_type"), m.get("message_app_link"))
         hot = tracked_scopes(state) | {scope(m) for m in fresh if m["message_id"] in primary}
+        known = {m["message_id"] for m in fresh}
+        backfill = [m for m in earlier or [] if m.get("message_id") and m["message_id"] not in known]
+        if earlier is not None or start <= end - HEAT_WINDOW:
+            state["activity_since"] = end - HEAT_WINDOW
+        for m in fresh + backfill:   # every message counts toward its conversation's heat, judged or not
+            if not m.get("deleted") and m.get("chat_id") not in muted:
+                try:
+                    when = parse_time(m.get("create_time"))
+                except Exception:
+                    when = end
+                note_activity(state, scope(m), min(when, end))
         per_chat: dict[str, int] = {}
         new = 0
         for m in sorted(fresh, key=lambda x: x.get("create_time") or "", reverse=True):
@@ -341,6 +406,12 @@ def poll_once(lookback: float) -> tuple[int, int]:
                 state["seen"].append(mid)
         state["checkpoint"] = end
         save_state(state)
+        try:                         # heat also cools down when a conversation goes quiet
+            notes = read_notes()
+            if apply_heat(notes, state):
+                write_notes(notes)
+        except Exception as e:
+            log(f"heat not updated: {e}")
         return new, len(inbox)
 
 
@@ -507,6 +578,7 @@ def cmd_list(a) -> int:
         out["board"].append({
             "id": n["id"], "origin": "lark" if n["id"].startswith(ID_PREFIX) else "manual",
             "since": iso(from_apple(n["createdAt"])), "text": n["text"],
+            "priority": {2: "p0", 0: "p2"}.get(n.get("priority"), "p1"), "heat": int(n.get("heat") or 0),
             **({"meta": state["meta"][n["id"]]} if n["id"] in state["meta"] else {}),
         })
     print(json.dumps(out, ensure_ascii=False, indent=1))
@@ -540,14 +612,39 @@ def cmd_add(a) -> int:
             existing["text"] = text
             result = "updated"
         else:
-            notes.append({"id": nid, "text": text, "createdAt": created, "slot": free_slot(notes)})
+            existing = {"id": nid, "text": text, "createdAt": created, "slot": free_slot(notes)}
+            notes.append(existing)
             result = "added"
+        if a.priority:               # an update without --priority keeps the current level
+            set_priority(existing, a.priority)
         promote(notes, state)
+        apply_heat(notes, state)
         write_notes(notes)
         record(state, result, nid, text)
         save_state(state)
     print(json.dumps({"result": result, "id": nid, "board": len(notes)}, ensure_ascii=False))
     return 0
+
+
+def set_priority(note: dict, level: str) -> None:
+    if PRIORITIES[level] == PRIORITIES["p1"]:
+        note.pop("priority", None)
+    else:
+        note["priority"] = PRIORITIES[level]
+
+
+def cmd_priority(a) -> int:
+    nid = note_id(a.id)              # always lark-…: hand-written notes cannot be addressed
+    with locked():
+        notes, state = read_notes(), load_state()
+        note = next((n for n in notes if n["id"] == nid), None)
+        if note:
+            set_priority(note, a.level)
+            write_notes(notes)
+            record(state, f"priority:{a.level}", nid, note["text"], a.reason or "")
+            save_state(state)
+    print(json.dumps({"result": "updated" if note else "not_found", "id": nid, "priority": a.level}, ensure_ascii=False))
+    return 0 if note else 1
 
 
 def cmd_done(a) -> int:
@@ -750,6 +847,8 @@ def file_inbox(item: dict) -> bool:
         if mid in state["inbox"] or mid in set(state["seen"]):
             return False
         state["inbox"][mid] = item
+        if item.get("why") == "doc_comment":
+            note_activity(state, item.get("chat_id"), now())
         save_state(state)
     return True
 
@@ -940,6 +1039,10 @@ def cmd_daemon(a) -> int:
                              budget_exhausted=bool(budget) and usage["cost_usd"] >= budget)
                 append_log(DAEMON_LOG, f"[{iso(now())}] judge: {json.dumps(result, ensure_ascii=False)}")
                 judge_fail = 0 if result["ok"] else judge_fail + 1
+                try:
+                    sync_heat()      # visitors the judge just added get their heat right away
+                except Exception as e:
+                    append_log(DAEMON_LOG, f"[{iso(now())}] heat not updated: {e}")
                 next_judge = now() + (min(3600, 300 * 2 ** min(judge_fail - 1, 4)) if judge_fail else 0)
         cycle += 1
         if a.once:
@@ -1069,7 +1172,14 @@ def main() -> int:
     ad.add_argument("--sender")
     ad.add_argument("--link")
     ad.add_argument("--also", action="append", help="extra related message_id (repeatable)")
+    ad.add_argument("--priority", type=priority_level, choices=list(PRIORITIES),
+                    help="default p1; omit on updates to keep the level")
     ad.set_defaults(fn=cmd_add)
+    pr = bs.add_parser("priority", help="change a lark todo's priority (manual notes are never touched)")
+    pr.add_argument("--id", required=True)
+    pr.add_argument("--level", required=True, type=priority_level, choices=list(PRIORITIES))
+    pr.add_argument("--reason")
+    pr.set_defaults(fn=cmd_priority)
     dn = bs.add_parser("done", help="remove a lark todo (manual notes are never touched)")
     dn.add_argument("--id", required=True)
     dn.add_argument("--reason")

@@ -19,7 +19,7 @@
    - `thread` 同会话的其他消息（没 @用户 的回复、机器人卡片）。只作上下文和销账信号，**不单独建待办**
    - `doc_comment` 飞书文档里有人评论并 @用户，或回复了用户参与的评论。`content` 是被评论的原文和最近几条回复（「对方」「我」），`chat` 是文档标题
    - `doc_comment_solved` / `doc_comment_replied` 某个文档评论访客（`visitor` 字段是它的 id）对应的评论已被标记解决 / 用户已经回复。只是销账信号
-2. `S board list` → 现有访客。`origin: lark` 的是飞书来的，`meta.chat_id` 是它所属会话。
+2. `S board list` → 现有访客。`origin: lark` 的是飞书来的，`meta.chat_id` 是它所属会话。`priority` 是当前优先级；`heat` 是这个会话近一天的消息数，由服务自动统计，你不用管。
 3. 判断并更新（规则见下）。
 4. `S inbox ack <batch>`。**必须执行**，即使这批什么都没改；否则同一批消息会被反复交给你。
 5. 最后只输出一行中文小结，例如 `+ 看小王的 MR；✓ 确认接口字段（对方已回复）` 或 `无新待办`。
@@ -40,7 +40,7 @@
 「看下这个」指代不明时，先 `S context --chat-id <chat_id> --limit 10`（话题群的回复用 `S context --thread omt_xxx`，thread id 在消息 `link` 的 `open_thread_id` 里）。
 
 ```
-S board add --id <message_id> --text "<第一行>\n<第二行>\n<link>" --created-at "<time>" --chat-id <chat_id> --chat "<chat>" --sender "<from>" --link "<link>"
+S board add --id <message_id> --text "<第一行>\n<第二行>\n<link>" --created-at "<time>" --chat-id <chat_id> --chat "<chat>" --sender "<from>" --link "<link>" --priority <p0|p1|p2>
 ```
 
 文字三行，用 `\n` 分隔：
@@ -49,6 +49,22 @@ S board add --id <message_id> --text "<第一行>\n<第二行>\n<link>" --create
 3. 消息的 `link`
 
 `--created-at` 用消息的 `time`，访客的等待时间从对方发消息时算起。`--chat-id` 一定要带，后续同会话的消息才会交给你销账。
+
+## 优先级
+
+访客按优先级排队（P0 最先），同级再按讨论热度、等待时间。新建时用 `--priority` 定级，只看消息里的事实：
+
+- `p0`：线上故障、报警、事故；有今天或几小时内的明确期限；别人或发布流程正卡在用户这一步（发布单「待交互」、卡点审批、「等你确认才能合」）；对方明说紧急或已经在催（「急」「尽快」「还没看吗」）。
+- `p2`：对方明说不急（「有空看看」「不着急」「下周前」）；用户随口认领、没有期限的事。
+- `p1`：其余所有情况。拿不准就用 `p1`，不要因为语气客气或用了感叹号就升到 `p0`。
+
+已有访客的优先级变了（对方来催了 → `p0`；对方说可以缓一缓 → `p2`），单独改级，不要重写文字：
+
+```
+S board priority --id <访客 id> --level <p0|p1|p2> --reason "<一句话原因>"
+```
+
+没有新证据时不要改已有访客的优先级：用户可能在 App 里手动调过。更新文字（`board add` 同一个 `--id`）时不带 `--priority`，原级别会保留。和销账一样，只能改 `lark-` 开头的访客。
 
 ## 销账（`board done`）
 

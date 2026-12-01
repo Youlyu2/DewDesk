@@ -11,6 +11,8 @@
 | `SKILL.md` | Claude Code skill，让你在会话里用自然语言查看状态、暂停、换模型 |
 | `install.sh` | 把以上文件部署到 `~/.claude/skills/lark-todo-board/` 并启动服务 |
 
+访客按「优先级 → 讨论热度 → 等待时间」排队：优先级由判断员按规则定（你也可以在 App 里改），讨论热度是待办所在会话近 24 小时的消息数，由脚本统计。细节见 `SKILL.md` 的「排队顺序」。
+
 ## 安装
 
 需要 `python3`、已登录用户身份的 `lark-cli`（至少有 `search:message`、`im:message:readonly`），以及已登录的 `claude` 命令行。
