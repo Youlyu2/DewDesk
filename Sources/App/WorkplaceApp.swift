@@ -79,6 +79,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private lazy var devMachines = DevMachineMonitor(configURL: stateURL.deletingLastPathComponent()
         .appendingPathComponent("machines.json"))
     private lazy var workbenchMenus = WorkbenchMenus(projects: projectSync, machines: devMachines)
+    private lazy var autopilot = AutopilotController(directory: stateURL.deletingLastPathComponent()
+        .appendingPathComponent("Autopilot", isDirectory: true))
+    private lazy var autopilotMenus = AutopilotMenus(controller: autopilot)
+    private let autopilotPanel = AutopilotPanelController()
     private var world = SceneWorld()
     private var worldSettingsError: String?
     private let sceneSettings = ScreenSceneSettingsController()
@@ -208,7 +212,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if usesLiveSource { liveSource?.start() }
         syncReplyWatching()
         // The simulator's demo launch stays offline: no remote checks.
-        if !launchDemo { devMachines.start() }
+        if !launchDemo { devMachines.start(); autopilot.start() }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
@@ -248,6 +252,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         notesPanel.close()
         replyPanel.close()
         projectPanel.close()
+        autopilotPanel.close()
+        autopilot.stop()
         devMachines.stop()
         replyObserver.stop()
         timer?.invalidate()
@@ -296,6 +302,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         viewMenu.addItem(replyMenus.makeItem())
         viewMenu.addItem(workbenchMenus.makeProjectItem())
         viewMenu.addItem(workbenchMenus.makeMachineItem())
+        viewMenu.addItem(autopilotMenus.makeItem())
         let captureItem = viewMenu.addItem(withTitle: "快速记录待办", action: #selector(openPendingNotes), keyEquivalent: "n")
         captureItem.keyEquivalentModifierMask = [.control, .option, .command]
         captureItem.target = self
@@ -580,6 +587,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         menu.addItem(replyMenus.makeItem())
         menu.addItem(workbenchMenus.makeProjectItem())
         menu.addItem(workbenchMenus.makeMachineItem())
+        menu.addItem(autopilotMenus.makeItem())
         let demo = menu.addItem(withTitle: "播放 / 停止演示", action: #selector(toggleDemo), keyEquivalent: "")
         demo.target = self
         menu.addItem(withTitle: "使用 Codex 实时任务", action: #selector(useLiveTasks), keyEquivalent: "").target = self
@@ -673,6 +681,35 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         workbenchMenus.onShowProjects = { [weak self] in self?.openProjects() }
         workbenchMenus.onEditMachines = { [weak self] in self?.editMachines() }
+        autopilot.onChange = { [weak self] in self?.refreshAutopilot() }
+        autopilotMenus.onShowBoard = { [weak self] in self?.openAutopilot() }
+        autopilotMenus.onOpenReports = { [weak self] in
+            guard let self else { return }
+            try? FileManager.default.createDirectory(at: self.autopilot.reportsURL, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(self.autopilot.reportsURL)
+        }
+        autopilotPanel.repositories = { [weak self] in
+            self?.projectSync.repositories.flatMap(\.checkouts).map(\.path) ?? []
+        }
+        autopilotPanel.onToggle = { [weak self] in self?.autopilot.setEnabled($0) }
+        autopilotPanel.onThreshold = { [weak self] in self?.autopilot.setThreshold($0) }
+        autopilotPanel.onAdd = { [weak self] in self?.autopilot.addTask(title: $0, repository: $1, detail: $2) }
+        autopilotPanel.onAction = { [weak self] in self?.autopilot.act($0, on: $1) }
+        autopilotPanel.onNote = { [weak self] in self?.autopilot.note($0, on: $1) }
+        autopilotPanel.onDecide = { [weak self] in self?.autopilot.decide($0, of: $1, approve: $2) }
+        autopilotPanel.onOpen = { NSWorkspace.shared.open($0) }
+    }
+
+    private func refreshAutopilot() {
+        autopilotMenus.refresh()
+        autopilotPanel.update(board: autopilot.board, message: autopilot.message)
+    }
+
+    @objc private func openAutopilot() {
+        projectSync.refresh(maximumAge: 300)
+        autopilot.refresh()
+        refreshAutopilot()
+        if presentsWindows { autopilotPanel.show() } else { presented.append("autopilot") }
     }
 
     /// The character waves when a conversation newly starts waiting for an

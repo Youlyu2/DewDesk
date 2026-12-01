@@ -61,6 +61,9 @@ if [ -d Resources/Room ]; then
     ditto Resources/Room "$APP_BUNDLE/Contents/Resources/Room"
     ditto Resources/Room "$SAVER_BUNDLE/Contents/Resources/Room"
 fi
+# The 自主工作 runner. The app copies it next to its task board before use.
+mkdir -p "$APP_BUNDLE/Contents/Resources/Autopilot"
+install -m 0755 integrations/autopilot/dewdesk_autopilot.py "$APP_BUNDLE/Contents/Resources/Autopilot/"
 plutil -lint "$APP_BUNDLE/Contents/Info.plist" "$SAVER_BUNDLE/Contents/Info.plist"
 # Sign the nested plugin before sealing the application that carries it. The
 # installed app is self-contained: its Install Screen Saver button can repair or
