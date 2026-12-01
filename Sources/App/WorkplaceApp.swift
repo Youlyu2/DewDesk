@@ -293,7 +293,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.alignment = .centerY
         header.spacing = 10
         let title = label("Dewdesk", size: 24, weight: .semibold)
-        let version = label("PIXEL WORKPLACE  0.10.0", size: 10, weight: .semibold, color: AppPalette.secondary)
+        let version = label("DEWDESK  0.11.0", size: 10, weight: .semibold, color: AppPalette.secondary)
         let titleGroup = NSStackView(views: [title, version])
         titleGroup.orientation = .vertical
         titleGroup.alignment = .leading
@@ -1120,7 +1120,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "Dewdesk 0.10.0"
+        alert.messageText = "Dewdesk 0.11.0"
         alert.informativeText = "把任务交给工位里的自己。\n\nCodex、Claude Code 实时任务与模拟演示可切换。\n实时模式只读同步本机与已连接开发机的会话，未知进度不显示百分比。\n支持独立窗口、桌面背景和 macOS 系统屏保。"
         alert.addButton(withTitle: "继续上班")
         alert.runModal()

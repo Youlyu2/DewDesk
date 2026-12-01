@@ -40,6 +40,14 @@ if [ -e "$LEGACY_APP" ]; then
     fi
 fi
 install_own_bundle "$SAVER_SOURCE" "$HOME/Library/Screen Savers/VirtualWorkplace.saver" com.virtualworkplace.screensaver
+# Each install keeps a full copy of what it replaced. Keep the three newest of
+# this script's own "YYYYMMDD-HHMMSS-PID" folders; anything else there is left alone.
+BACKUP_ROOT="$HOME/Library/Application Support/VirtualWorkplace/Backups"
+if [ -d "$BACKUP_ROOT" ]; then
+    ls -1 "$BACKUP_ROOT" | grep -E '^[0-9]{8}-[0-9]{6}-[0-9]+$' | sort -r | tail -n +4 | while IFS= read -r old; do
+        rm -rf "${BACKUP_ROOT:?}/$old"
+    done
+fi
 echo "Select VirtualWorkplace (Dewdesk) in System Settings > Wallpaper > Screen Saver."
 echo "Existing bundles were backed up to $BACKUP_DIR if replacements were needed."
 echo "System screen saver selection, password policy, and sleep settings were not changed."

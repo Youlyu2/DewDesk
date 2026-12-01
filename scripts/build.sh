@@ -11,9 +11,9 @@ SDK_PATH="$(xcrun --show-sdk-path)"
 SHARED_SOURCES=()
 APP_SOURCES=()
 SAVER_SOURCES=()
-while IFS= read -r source; do SHARED_SOURCES+=("$source"); done < <(rg --files Sources/Shared -g '*.swift' | sort)
-while IFS= read -r source; do APP_SOURCES+=("$source"); done < <(rg --files Sources/App -g '*.swift' | sort)
-while IFS= read -r source; do SAVER_SOURCES+=("$source"); done < <(rg --files Sources/ScreenSaver -g '*.swift' | sort)
+while IFS= read -r source; do SHARED_SOURCES+=("$source"); done < <(find Sources/Shared -type f -name '*.swift' | sort)
+while IFS= read -r source; do APP_SOURCES+=("$source"); done < <(find Sources/App -type f -name '*.swift' | sort)
+while IFS= read -r source; do SAVER_SOURCES+=("$source"); done < <(find Sources/ScreenSaver -type f -name '*.swift' | sort)
 if [ "${#SHARED_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ] || [ "${#SAVER_SOURCES[@]}" -eq 0 ]; then
     echo "Missing Swift sources in Sources/Shared, Sources/App, or Sources/ScreenSaver." >&2
     exit 1
@@ -39,8 +39,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Dewdesk</string>
 <key>CFBundleIconFile</key><string>VirtualWorkplace.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.10.0</string>
-<key>CFBundleVersion</key><string>26</string>
+<key>CFBundleShortVersionString</key><string>0.11.0</string>
+<key>CFBundleVersion</key><string>27</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
