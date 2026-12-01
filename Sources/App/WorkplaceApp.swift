@@ -257,6 +257,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         wallpaperItem.target = self
         wallpaperMenuItems.append(wallpaperItem)
         viewMenu.addItem(.separator())
+        viewMenu.addItem(companionMenus.makeLarkItem())
+        viewMenu.addItem(companionMenus.makeSleepItem())
+        viewMenu.addItem(.separator())
         let walk = viewMenu.addItem(withTitle: "溜达一圈", action: #selector(takeWalk), keyEquivalent: "")
         walk.target = self
         walkMenuItem = walk
@@ -525,6 +528,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let wallpaper = menu.addItem(withTitle: "设为桌面背景", action: #selector(toggleWallpaper), keyEquivalent: "")
         wallpaper.target = self
         wallpaperMenuItems.append(wallpaper)
+        menu.addItem(.separator())
+        menu.addItem(companionMenus.makeLarkItem())
+        menu.addItem(companionMenus.makeSleepItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         statusItem.menu = menu
@@ -995,17 +1001,40 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         saveWallpaperPreference(presentation.wallpaperEnabled)
     }
 
-    private struct PresentationPreferences: Codable { var wallpaperEnabled: Bool }
+    private struct PresentationPreferences: Codable {
+        var wallpaperEnabled = false
+        var keepAwake: KeepAwake.Mode?
+        init() {}
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            wallpaperEnabled = try values.decodeIfPresent(Bool.self, forKey: .wallpaperEnabled) ?? false
+            // An unknown mode from a newer build falls back to the default instead of losing the file.
+            keepAwake = (try? values.decodeIfPresent(String.self, forKey: .keepAwake)).flatMap { $0 }
+                .flatMap(KeepAwake.Mode.init(rawValue:))
+        }
+    }
+    private lazy var companionMenus = CompanionMenus(
+        stateDirectory: stateURL.deletingLastPathComponent(),
+        keepAwakeMode: presentationPreferences().keepAwake ?? .system
+    ) { [weak self] mode in self?.updatePresentationPreferences { $0.keepAwake = mode } }
     private var presentationPreferencesURL: URL {
         stateURL.deletingLastPathComponent().appendingPathComponent("presentation-settings.json")
     }
-    private func wallpaperPreference() -> Bool {
+    private func presentationPreferences() -> PresentationPreferences {
         guard let data = try? Data(contentsOf: presentationPreferencesURL), data.count <= 4096,
-              let prefs = try? JSONDecoder().decode(PresentationPreferences.self, from: data) else { return false }
-        return prefs.wallpaperEnabled
+              let prefs = try? JSONDecoder().decode(PresentationPreferences.self, from: data) else {
+            return PresentationPreferences()
+        }
+        return prefs
     }
+    private func wallpaperPreference() -> Bool { presentationPreferences().wallpaperEnabled }
     private func saveWallpaperPreference(_ enabled: Bool) {
-        guard let data = try? JSONEncoder().encode(PresentationPreferences(wallpaperEnabled: enabled)) else { return }
+        updatePresentationPreferences { $0.wallpaperEnabled = enabled }
+    }
+    private func updatePresentationPreferences(_ change: (inout PresentationPreferences) -> Void) {
+        var prefs = presentationPreferences()
+        change(&prefs)
+        guard let data = try? JSONEncoder().encode(prefs) else { return }
         try? FileManager.default.createDirectory(at: presentationPreferencesURL.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         try? data.write(to: presentationPreferencesURL, options: .atomic)
