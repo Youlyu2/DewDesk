@@ -60,6 +60,20 @@ struct PendingNote: Codable, Equatable, Identifiable {
         }
     }
 
+    /// Notes filed by the Lark watcher carry this id prefix; everything else is hand-written.
+    var isFromLark: Bool { id.hasPrefix("lark-") }
+
+    /// The last https link in the note, if any (for Lark notes, the source message).
+    var sourceLink: URL? {
+        text.split(whereSeparator: \.isWhitespace).reversed().lazy
+            .compactMap { token -> URL? in
+                guard token.hasPrefix("https://"), token.utf8.count <= 2048,
+                      let url = URL(string: String(token)), url.scheme == "https",
+                      let host = url.host, !host.isEmpty else { return nil }
+                return url
+            }.first
+    }
+
     func waitingLabel(at now: Date) -> String {
         let elapsed = now.timeIntervalSince(createdAt)
         guard elapsed.isFinite, elapsed > 0 else { return "等待 0 分钟" }

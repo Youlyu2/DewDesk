@@ -315,6 +315,31 @@ import AppKit
                && quick.window!.makeFirstResponder(quickInput) && quick.window!.firstResponder === quickInput,
                "refresh and editor refocus preserve a dismissed draft")
         quick.close()
+        var opened: [URL] = [], linkWorks = true
+        let linked = PendingNotesPanelController(copyText: { _ in true }, openCodex: { _ in },
+                                                 openLink: { opened.append($0); return linkWorks })
+        let linkedRoot = linked.window!.contentView!
+        var linkedSnapshot = SceneSnapshot.empty(now: now)
+        linkedSnapshot.pendingNotes = [
+            PendingNote(id: "lark-om_1", text: "看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1", createdAt: now, slot: 0),
+            PendingNote(id: "manual-link", text: "看文档 https://example.com/doc", createdAt: now, slot: 1),
+            PendingNote(id: "manual-plain", text: "没有链接的便签", createdAt: now, slot: 2)]
+        linked.update(snapshot: linkedSnapshot, error: nil, canUndo: false)
+        expect(view("pending-note-link:lark-om_1", in: linkedRoot, as: NSButton.self).title == "打开飞书"
+               && view("pending-note-link:manual-link", in: linkedRoot, as: NSButton.self).title == "打开链接"
+               && !descendants(linkedRoot).contains { $0.identifier?.rawValue == "pending-note-link:manual-plain" },
+               "only notes with an https link get an open button, labelled by where the note came from")
+        var removedByLink: [String] = []
+        linked.onRemove = { removedByLink.append($0) }
+        click("pending-note-link:lark-om_1", in: linkedRoot)
+        expect(opened.map(\.host) == ["applink.feishu.cn"] && removedByLink.isEmpty
+               && view("pending-note-message", in: linkedRoot, as: NSTextField.self).stringValue.contains("访客仍然保留"),
+               "opening the source message never hands the note off")
+        linkWorks = false
+        click("pending-note-link:manual-link", in: linkedRoot)
+        expect(opened.count == 2 && view("pending-note-message", in: linkedRoot, as: NSTextField.self).stringValue.contains("无法打开"),
+               "a failed open is reported instead of silently ignored")
+        linked.close()
         print("PASS: \(checks) pending-note panel, exact-copy, launch failure, draft preservation and lifecycle checks; no real clipboard, app launch or state writes")
     }
 }

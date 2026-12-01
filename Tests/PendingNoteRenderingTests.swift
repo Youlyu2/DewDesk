@@ -141,6 +141,17 @@ import Darwin
             }
         }
         let crowdPeople = PendingNoteVisitors.placements(notes: crowd, bounds: bounds, at: date, reduceMotion: false)
+        let carded = Set(crowdPeople.filter(\.showsBubble).map(\.note.id))
+        expect(carded == Set((32..<40).map { "crowd-\($0)" }),
+            "in a crowd only the eight longest-waiting visitors carry a note card")
+        expect(PendingNoteVisitors.placements(notes: notes, bounds: bounds, at: date, reduceMotion: false).allSatisfy(\.showsBubble),
+            "up to eight visitors all keep their cards")
+        var larkCrowd = crowd; larkCrowd[39] = PendingNote(id: "lark-om_x", text: "看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1",
+            createdAt: crowd[39].createdAt, slot: 39)
+        save(render(larkCrowd), "visitors-40-lark-day")
+        expect(!same(render(larkCrowd), render(crowd)), "a Lark note renders its own marker and link-free summary")
+        expect(PendingNoteVisitors.summary("看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/x?y=1") == "看下 MR 飞书 · A @ B",
+            "links never take up room on a two-line card")
         let firstEight = PendingNoteVisitors.placements(notes: Array(crowd.prefix(8)), bounds: bounds, at: date, reduceMotion: false)
         expect(firstEight.allSatisfy { early in crowdPeople.contains { $0.note.id == early.note.id && $0.feet == early.feet } },
             "the first eight seats keep their spots when a crowd gathers")

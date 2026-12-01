@@ -67,6 +67,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
 
     private let copyText: CopyText
     private let openCodex: OpenCodex
+    private let openLink: (URL) -> Bool
     private let preview = WorkplaceSceneView(frame: .zero)
     private let input = PendingNoteInput(frame: .zero)
     private let rows = PendingNotesRows()
@@ -96,9 +97,11 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
     private static let red = NSColor(srgbRed: 0.65, green: 0.24, blue: 0.17, alpha: 1)
 
     init(copyText: @escaping CopyText = PendingNotesPanelController.writeClipboard,
-         openCodex: @escaping OpenCodex = PendingNotesPanelController.launchCodex) {
+         openCodex: @escaping OpenCodex = PendingNotesPanelController.launchCodex,
+         openLink: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         self.copyText = copyText
         self.openCodex = openCodex
+        self.openLink = openLink
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -390,6 +393,14 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             actions.addArrangedSubview(PendingNotesButton("复制并打开 Codex", identifier: "pending-note-open:\(note.id)") { [weak self] in
                 self?.copyNote(id: note.id, open: true)
             })
+            if let link = note.sourceLink {
+                let title = note.isFromLark ? "打开飞书" : "打开链接"
+                actions.addArrangedSubview(PendingNotesButton(title, identifier: "pending-note-link:\(note.id)") { [weak self] in
+                    guard let self else { return }
+                    if self.openLink(link) { self.setMessage(note.isFromLark ? "已在飞书中打开原消息；访客仍然保留。" : "已打开链接；访客仍然保留。") }
+                    else { self.setMessage("无法打开链接，请复制后手动打开。", error: true) }
+                })
+            }
             actions.addArrangedSubview(PendingNotesButton("已交办", identifier: "pending-note-remove:\(note.id)") { [weak self] in
                 guard let self, self.notes.contains(where: { $0.id == note.id }) else { return }
                 self.onRemove?(note.id)

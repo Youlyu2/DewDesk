@@ -22,6 +22,9 @@ enum PendingNoteVisitors {
         let motion: Motion
         let accent: UInt32
         let waitingLabel: String
+        /// In a crowd only the longest-waiting visitors carry a full note card;
+        /// the rest wear a small numbered tag so cards stay readable.
+        let showsBubble: Bool
 
         var spriteBounds: CGRect {
             CGRect(x: feet.x - spriteHeight * 0.5, y: feet.y,
@@ -40,6 +43,7 @@ enum PendingNoteVisitors {
     private static let bottomMargin: CGFloat = 82
     private static let bubbleHeight: CGFloat = 68
     private static let bubbleGap: CGFloat = 22
+    static let maximumBubbles = 8
 
     /// Swift's randomized hash must never decide a visitor's visual identity.
     static func identitySeed(_ id: String) -> UInt64 {
@@ -112,6 +116,8 @@ enum PendingNoteVisitors {
         let bubbleWidth = min(210 * scale, cellWidth - 12 * scale)
         let hudScale = min(bounds.height / 941, bounds.width / 400)
         let firstFeetY = max(bottomMargin * scale, 60 * hudScale + 24 * scale)
+        let carded: Set<String> = unique.count <= maximumBubbles ? Set(unique.map(\.id))
+            : Set(unique.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.prefix(maximumBubbles).map(\.id))
         return unique.compactMap { note in
             guard let slot = seats[note.id] else { return nil }
             let centerX: CGFloat, baseY: CGFloat
@@ -140,7 +146,8 @@ enum PendingNoteVisitors {
                 feet: CGPoint(x: centerX + movement.offset.x * scale, y: baseY + movement.offset.y * scale),
                 spriteHeight: spriteHeight * scale, scale: scale, motion: movement,
                 accent: palette[slot % palette.count],
-                waitingLabel: note.waitingLabel(at: date))
+                waitingLabel: note.waitingLabel(at: date),
+                showsBubble: carded.contains(note.id))
         }
     }
 
@@ -148,6 +155,7 @@ enum PendingNoteVisitors {
                      at date: Date, reduceMotion: Bool) {
         let visitors = placements(notes: notes, bounds: bounds, at: date, reduceMotion: reduceMotion)
         guard !visitors.isEmpty else { return }
+        let crowded = visitors.count > maximumBubbles
         let darkness = CGFloat(world.environment(at: date).darkness)
         let underwater = world.theme == .underwater
         c.saveGState(); c.clip(to: bounds); c.setShouldAntialias(false); c.interpolationQuality = .none
@@ -184,7 +192,16 @@ enum PendingNoteVisitors {
                 c.fill(visitor.spriteBounds.offsetBy(dx: 0, dy: feet.y - visitor.feet.y))
             }
             c.endTransparencyLayer(); c.restoreGState()
-            drawBubble(in: c, visitor: visitor)
+            // Up to eight visitors never overlap, so each card is drawn with its owner.
+            if !crowded { drawBubble(in: c, visitor: visitor) }
+            else if !visitor.showsBubble { drawTag(in: c, visitor: visitor, feet: feet) }
+        }
+        if crowded {
+            // Cards go over the whole crowd; the longest wait ends up on top.
+            for visitor in visitors.filter(\.showsBubble)
+                .sorted(by: { ($0.note.createdAt, $0.note.id) > ($1.note.createdAt, $1.note.id) }) {
+                drawBubble(in: c, visitor: visitor)
+            }
         }
         c.restoreGState()
     }
@@ -201,7 +218,9 @@ enum PendingNoteVisitors {
     }
 
     static func summary(_ text: String) -> String {
-        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // Links are for the panel's button; on a two-line card they are only noise.
+        let compact = text.split(whereSeparator: \.isWhitespace)
+            .filter { !$0.hasPrefix("https://") && !$0.hasPrefix("http://") }.joined(separator: " ")
         return compact.count > 56 ? String(compact.prefix(55)) + "…" : compact
     }
 
@@ -211,7 +230,11 @@ enum PendingNoteVisitors {
         let accent: UInt32
     }
     private static let bubbleLock = NSLock()
-    private static var bubbleImages: [BubbleKey: CGImage] = [:]
+    /// One rendered card per visitor and size. The waiting label changes every
+    /// minute, so caching by full content would grow without bound; a newer
+    /// card for the same visitor simply replaces the old one.
+    private struct BubbleSlot: Hashable { let id: String; let width: Int, height: Int, scale: Int }
+    private static var bubbleImages: [BubbleSlot: (key: BubbleKey, image: CGImage)] = [:]
 
     private static func drawBubble(in c: CGContext, visitor: Placement) {
         let r = visitor.bubble, s = visitor.scale
@@ -224,13 +247,53 @@ enum PendingNoteVisitors {
         if let image = bubbleImage(visitor) { c.draw(image, in: r) }
     }
 
+    private struct TagKey: Hashable { let slot: Int, scale: Int; let accent: UInt32; let lark: Bool }
+    private static var tagImages: [TagKey: CGImage] = [:]
+
+    /// A numbered ticket above the head of a crowd member without a card.
+    private static func drawTag(in c: CGContext, visitor: Placement, feet: CGPoint) {
+        let s = visitor.scale
+        let label = String(visitor.slot + 1)
+        let size = CGSize(width: CGFloat(14 + 8 * label.count) * s, height: 18 * s)
+        let key = TagKey(slot: visitor.slot, scale: Int((s * 10_000).rounded()), accent: visitor.accent,
+                         lark: visitor.note.isFromLark)
+        bubbleLock.lock()
+        var image = tagImages[key]
+        if image == nil, let t = CGContext(data: nil, width: max(1, Int(ceil(size.width * 2))),
+            height: max(1, Int(ceil(size.height * 2))), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) {
+            t.scaleBy(x: 2, y: 2); t.setShouldAntialias(false)
+            let body = CGRect(origin: .zero, size: size)
+            t.setFillColor(WorldAtmosphere.color(0x51412F).cgColor); t.fill(body)
+            t.setFillColor(WorldAtmosphere.color(key.lark ? 0x3370FF : visitor.accent).cgColor)
+            t.fill(body.insetBy(dx: 2 * s, dy: 2 * s))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: t, flipped: false)
+            t.setShouldAntialias(true)
+            let centered = NSMutableParagraphStyle(); centered.alignment = .center
+            (label as NSString).draw(in: CGRect(x: 0, y: 2 * s, width: size.width, height: 14 * s),
+                withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11 * s, weight: .bold),
+                                 .foregroundColor: NSColor.white, .paragraphStyle: centered])
+            NSGraphicsContext.restoreGraphicsState()
+            image = t.makeImage()
+            if tagImages.count >= 2048 { tagImages.removeAll(keepingCapacity: true) }
+            tagImages[key] = image
+        }
+        bubbleLock.unlock()
+        guard let image else { return }
+        c.draw(image, in: CGRect(x: feet.x - size.width / 2, y: feet.y + visitor.spriteHeight + 5 * s,
+                                 width: size.width, height: size.height).integral)
+    }
+
     private static func bubbleImage(_ visitor: Placement) -> CGImage? {
         let r = visitor.bubble, s = visitor.scale
         let key = BubbleKey(id: visitor.note.id, text: summary(visitor.note.text), waiting: visitor.waitingLabel,
             slot: visitor.slot, width: Int(ceil(r.width * 2)), height: Int(ceil(r.height * 2)),
             scale: Int((s * 10_000).rounded()), accent: visitor.accent)
         bubbleLock.lock(); defer { bubbleLock.unlock() }
-        if let cached = bubbleImages[key] { return cached }
+        let slot = BubbleSlot(id: key.id, width: key.width, height: key.height, scale: key.scale)
+        if let cached = bubbleImages[slot], cached.key == key { return cached.image }
         guard let c = CGContext(data: nil, width: max(1, key.width), height: max(1, key.height),
             bitsPerComponent: 8, bytesPerRow: max(1, key.width) * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -243,6 +306,11 @@ enum PendingNoteVisitors {
         c.fill(body.insetBy(dx: 2 * s, dy: 2 * s))
         c.setFillColor(WorldAtmosphere.color(visitor.accent).cgColor)
         c.fill(CGRect(x: 10 * s, y: 7 * s, width: 14 * s, height: 14 * s))
+        if visitor.note.isFromLark {
+            // A small blue corner tab marks notes that arrived from Lark.
+            c.setFillColor(WorldAtmosphere.color(0x3370FF).cgColor)
+            c.fill(CGRect(x: r.width - 13 * s, y: r.height - 13 * s, width: 9 * s, height: 9 * s))
+        }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
         c.setShouldAntialias(true)
@@ -258,12 +326,14 @@ enum PendingNoteVisitors {
                              .foregroundColor: WorldAtmosphere.color(0x67533A), .paragraphStyle: footer])
         let badge = NSMutableParagraphStyle(); badge.alignment = .center
         (String(visitor.slot + 1) as NSString).draw(in: CGRect(x: 10 * s, y: 7 * s, width: 14 * s, height: 14 * s),
-            withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11 * s, weight: .bold),
+            withAttributes: [.font: NSFont.monospacedDigitSystemFont(
+                                 ofSize: (visitor.slot < 9 ? 11 : visitor.slot < 99 ? 8.5 : 6.5) * s, weight: .bold),
                              .foregroundColor: NSColor.white, .paragraphStyle: badge])
         NSGraphicsContext.restoreGraphicsState()
         guard let image = c.makeImage() else { return nil }
-        if bubbleImages.count >= 1024 { bubbleImages.removeAll(keepingCapacity: true) }
-        bubbleImages[key] = image
+        // Departed visitors leave entries behind; start over rather than track them.
+        if bubbleImages.count >= 128 { bubbleImages.removeAll(keepingCapacity: true) }
+        bubbleImages[slot] = (key, image)
         return image
     }
 }

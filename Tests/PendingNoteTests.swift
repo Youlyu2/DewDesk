@@ -66,6 +66,12 @@ enum PendingNoteTests {
             try PendingNote.validate([PendingNote(id:"a",text:"x",createdAt:now,slot:30),
                                       PendingNote(id:"b",text:"y",createdAt:now,slot:30)])
         }
+        let larkNote = PendingNote(id:"lark-om_1",text:"看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1&position=8",createdAt:now)
+        expect(larkNote.isFromLark && larkNote.sourceLink?.host == "applink.feishu.cn"
+               && larkNote.sourceLink?.query?.contains("position=8") == true, "a Lark note exposes its source message link")
+        expect(!first.isFromLark && PendingNote(text:"参考 http://insecure.example 和 ftp://x",createdAt:now).sourceLink == nil
+               && PendingNote(text:"https://a.example/1 之后 https://b.example/2 结尾",createdAt:now).sourceLink?.host == "b.example",
+               "only https links count, and the last one wins")
         for invalidID in ["", " ", "bad\nid"] {
             rejects("invalid identifier \(invalidID.debugDescription) is rejected") {
                 try PendingNote.validate([PendingNote(id:invalidID,text:"item",createdAt:now)])
