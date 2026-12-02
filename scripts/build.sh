@@ -73,11 +73,17 @@ plutil -lint "$APP_BUNDLE/Contents/Info.plist" "$SAVER_BUNDLE/Contents/Info.plis
 # Sign the nested plugin before sealing the application that carries it. The
 # installed app is self-contained: its Install Screen Saver button can repair or
 # update a missing/older user plugin without requiring the source checkout.
-codesign --force --sign - --timestamp=none "$SAVER_BUNDLE"
+# A stable identity keeps macOS privacy grants (Downloads, Documents, …)
+# across rebuilds; ad-hoc signatures change every build and macOS asks again.
+# Create one with scripts/make-signing-identity.sh. Override with DEWDESK_SIGN_IDENTITY.
+SIGN_IDENTITY="${DEWDESK_SIGN_IDENTITY:-Dewdesk Local Signing}"
+if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$SIGN_IDENTITY\""; then SIGN_IDENTITY="-"; fi
+echo "Signing with: $SIGN_IDENTITY"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SAVER_BUNDLE"
 rm -rf "$APP_BUNDLE/Contents/Resources/VirtualWorkplace.saver"
 ditto "$SAVER_BUNDLE" "$APP_BUNDLE/Contents/Resources/VirtualWorkplace.saver"
-codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Helpers/dewdesk-bridge"
-codesign --force --sign - --timestamp=none "$APP_BUNDLE"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE/Contents/Helpers/dewdesk-bridge"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE"
 codesign --verify --strict "$APP_BUNDLE"
 codesign --verify --strict "$SAVER_BUNDLE"
 codesign --verify --strict "$APP_BUNDLE/Contents/Resources/VirtualWorkplace.saver"

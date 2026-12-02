@@ -80,6 +80,13 @@ enum ProjectSyncTests {
         expect(found.map(\.name) == ["app", "app_feature", "tools", ".worktrees/app-fix"],
                "direct children and .worktrees are found once; plain folders and hidden ones are not: \(found.map(\.name))")
         expect(ProjectDiscovery.checkouts(under: [work + "/app"]).map(\.name) == ["app"], "a root that is itself a checkout is one project")
+        let home = NSHomeDirectory()
+        expect(ProjectDiscovery.isPrivacyProtected(home + "/Downloads") && ProjectDiscovery.isPrivacyProtected(home + "/Desktop/x")
+               && ProjectDiscovery.isPrivacyProtected(home + "/Library/Mobile Documents/com~apple~CloudDocs")
+               && !ProjectDiscovery.isPrivacyProtected(home + "/Documents/projects") && !ProjectDiscovery.isPrivacyProtected(home + "/DownloadsX"),
+               "folders behind a macOS privacy prompt are recognised, and only those")
+        expect(ProjectDiscovery.checkouts(under: [home + "/Downloads", home + "/Desktop"]).isEmpty,
+               "they are never scanned, so Dewdesk never asks for them")
         let shared = ProjectDiscovery.repository(of: found[0].path)
         expect(shared != nil && shared == ProjectDiscovery.repository(of: found[1].path) && shared == ProjectDiscovery.repository(of: found[3].path)
                && ProjectDiscovery.repository(of: found[2].path) != shared, "worktrees are grouped with their repository without running git")

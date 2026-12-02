@@ -85,6 +85,19 @@ enum ProjectDiscovery {
 
     /// A root that is itself a checkout is one project. Otherwise its direct
     /// children are looked at, and the conventional `.worktrees` folder.
+    /// Folders macOS guards with a privacy prompt. Merely looking inside one
+    /// asks the person for access (again after every rebuild of this ad-hoc
+    /// signed app), and projects rarely live there, so they are never scanned.
+    static let privacyProtectedFolders = ["Downloads", "Desktop", "Pictures", "Movies", "Music", "Library/Mobile Documents"]
+
+    static func isPrivacyProtected(_ path: String, home: String = NSHomeDirectory()) -> Bool {
+        let standard = URL(fileURLWithPath: path).standardizedFileURL.path
+        return privacyProtectedFolders.contains { folder in
+            let guarded = URL(fileURLWithPath: home).appendingPathComponent(folder).standardizedFileURL.path
+            return standard == guarded || standard.hasPrefix(guarded + "/")
+        }
+    }
+
     static func checkouts(under roots: [String]) -> [(path: String, name: String)] {
         let manager = FileManager.default
         var found: [(String, String)] = [], seen = Set<String>()
@@ -93,7 +106,7 @@ enum ProjectDiscovery {
             guard found.count < maximumCheckouts, manager.fileExists(atPath: path + "/.git"), seen.insert(path).inserted else { return }
             found.append((path, name))
         }
-        for root in roots {
+        for root in roots where !isPrivacyProtected(root) {
             let url = URL(fileURLWithPath: root, isDirectory: true)
             if manager.fileExists(atPath: url.appendingPathComponent(".git").path) { add(url, name: url.lastPathComponent); continue }
             for folder in ["", ".worktrees"] {
