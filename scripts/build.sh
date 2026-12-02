@@ -27,6 +27,10 @@ xcrun swiftc "${COMMON[@]}" -module-name VirtualWorkplaceApp \
     -framework AppKit -framework QuartzCore -framework CoreGraphics -framework Carbon \
     "${SHARED_SOURCES[@]}" "${APP_SOURCES[@]}" \
     -o "$APP_BUNDLE/Contents/MacOS/VirtualWorkplace"
+# 刘海岛 bridge: run by Claude Code / Codex hooks, forwards events to the app.
+mkdir -p "$APP_BUNDLE/Contents/Helpers"
+xcrun swiftc "${COMMON[@]}" -module-name DewdeskBridge \
+    Sources/Bridge/DewdeskBridge.swift -o "$APP_BUNDLE/Contents/Helpers/dewdesk-bridge"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -43,6 +47,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>27</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>点刘海岛上的会话时，Dewdesk 需要让终端切到那个会话所在的窗口和标签页。</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
@@ -71,6 +76,7 @@ plutil -lint "$APP_BUNDLE/Contents/Info.plist" "$SAVER_BUNDLE/Contents/Info.plis
 codesign --force --sign - --timestamp=none "$SAVER_BUNDLE"
 rm -rf "$APP_BUNDLE/Contents/Resources/VirtualWorkplace.saver"
 ditto "$SAVER_BUNDLE" "$APP_BUNDLE/Contents/Resources/VirtualWorkplace.saver"
+codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Helpers/dewdesk-bridge"
 codesign --force --sign - --timestamp=none "$APP_BUNDLE"
 codesign --verify --strict "$APP_BUNDLE"
 codesign --verify --strict "$SAVER_BUNDLE"

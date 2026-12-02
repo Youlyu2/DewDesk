@@ -134,6 +134,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var stopActionButton: ActionButton!
     private var agentControl: AgentControlInbox?
     /// 刘海岛: approvals, questions and session status for Claude Code / Codex.
+    private var island: IslandController?
     private var controlModePicker: NSSegmentedControl?
     private var gestureButtons: [NSButton] = []
 
@@ -186,6 +187,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         codexSource = CodexLiveTaskSource(snapshot: restored)
         claudeSource = CodexLiveTaskSource(snapshot: restored, observer: ClaudeSessionObserver(), origin: .claude)
         if launchDemo { simulator.setDemoRunning(true) }
+        if !launchDemo { island = IslandController(stateDirectory: stateURL.deletingLastPathComponent()) }
         buildMenu()
         buildWindow()
         buildStatusItem()
@@ -213,6 +215,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         syncReplyWatching()
         // The simulator's demo launch stays offline: no remote checks.
         if !launchDemo { devMachines.start(); autopilot.start() }
+        island?.onAttention = { [weak self] in
+            guard let self, self.currentAction == nil, self.agentControl?.mode != .agent else { return }
+            self.playAction(.wave)
+        }
+        island?.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
@@ -254,6 +261,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         projectPanel.close()
         autopilotPanel.close()
         autopilot.stop()
+        island?.stop()
         devMachines.stop()
         replyObserver.stop()
         timer?.invalidate()
@@ -314,6 +322,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         viewMenu.addItem(.separator())
         viewMenu.addItem(companionMenus.makeLarkItem())
         viewMenu.addItem(companionMenus.makeSleepItem())
+        if let island { viewMenu.addItem(island.makeMenuItem()) }
         viewMenu.addItem(.separator())
         let walk = viewMenu.addItem(withTitle: "溜达一圈", action: #selector(takeWalk), keyEquivalent: "")
         walk.target = self
@@ -603,6 +612,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         menu.addItem(.separator())
         menu.addItem(companionMenus.makeLarkItem())
         menu.addItem(companionMenus.makeSleepItem())
+        if let island { menu.addItem(island.makeMenuItem()) }
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         statusItem.menu = menu

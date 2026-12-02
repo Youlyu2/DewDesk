@@ -29,6 +29,16 @@ enum VirtualWorkplaceMain {
             catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
             return
         }
+        if arguments.contains("--island-install-hooks") || arguments.contains("--island-remove-hooks") {
+            // 刘海岛 hooks for Claude Code / Codex, without the menu (backs up first).
+            let island = IslandController(stateDirectory: StateStore.defaultURL.deletingLastPathComponent())
+            if arguments.contains("--island-remove-hooks") { island.removeHooks() } else { island.installHooks(confirm: false) }
+            let report = island.hookReport()
+            print("claude: dewdesk=\(report.claude.dewdesk) codeIsland=\(report.claude.codeIsland) stale=\(report.claude.staleDewdesk)")
+            print("codex: present=\(report.codexPresent) dewdesk=\(report.codex.dewdesk) codeIsland=\(report.codex.codeIsland)")
+            print("bridge: \(island.bridgeURL.path)")
+            return
+        }
         if arguments.contains("--check-presentation") {
             do { print(try ScenePresentationController.checkConfiguration()) }
             catch { fputs("Presentation check failed: \(error.localizedDescription)\n", stderr); exit(1) }
