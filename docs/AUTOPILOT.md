@@ -5,25 +5,48 @@
 ## 怎么用
 
 1. 菜单栏图标或「显示」菜单 →「自主工作」→「打开任务板…」。
-2. 写一个任务（标题、补充说明），选仓库文件夹，「加入看板」。
-3. 勾上「开启自主工作」，选「剩余用量高于 N% 才开工」（10%–90%，默认 50%）。
+2. 勾上「开启自主工作」，选「剩余用量高于 N% 才开工」（10%–90%，默认 50%）。
+3. 不用再做别的：归到某个项目下的待办会自己进看板（见下面「自动接手待办」）。也可以手写一个任务（标题、补充说明），选仓库文件夹，「加入看板」。
 
 开关和比例在菜单和任务板里都有，改了立刻生效。Dewdesk 退出时，自主工作也一起停。
+
+### 自动接手待办
+
+「自动接手待办」默认开着，菜单和任务板里都能关。开着、并且自主工作也开着时：
+
+- **接手哪些**：已经归到某个项目下、并且这个项目有工作目录的待办。没归项目的不碰；项目目录里一个 git 仓库都没有的不碰；已经在某个 Claude 会话里做的、已经交给自主工作的、正在「在 Claude 里开始」的也不碰。
+- **目录里有好几个仓库时先选仓库**：项目目录本身是仓库（或在仓库里、或只放着一个仓库）时直接用它。如果它是一个放着多个仓库的工作区，任务的第一步是「选仓库」：Claude 只带只读工具（Read、Glob、Grep，别的一律被钩子拦下），读工作区的说明、在候选仓库里搜，然后选定一个仓库和起始分支（默认是这个仓库的远端默认分支）。同一仓库的多个 worktree 算一个仓库，副本从它的主检出创建。选不出来就停下等你，写明缺什么。
+- **一次拿两条**：手上一条、后面排一条，按待办自己的顺序（优先级、讨论热度、等待时间）拿。做完或停下等你之后才拿下一条，其余的一直留在你的待办里。
+- **待办不会丢**：被接手的待办一直留在你的待办里，标着「已交给自主工作」。任务验收、被你从看板移除、或被退回之后，标记消失。待办本身只由你划掉，自主工作从不删除它。
+- **做不了的退回**：Claude 动手前（多仓库时在选仓库那一步）先判断这件事能不能靠改代码或文档推进。不能的（回消息、开会、线上操作、要别人配合……），它什么都不改，写一两句原因，任务离开看板，待办变回普通待办；任务板底部和菜单里的「已退回」能看到原因。
+- **只接一次**：每条待办只会被自动接手一次，不管结果是验收、移除还是退回。想让它再试，在项目里对这条待办点「交给自主工作」。
+
+哪些待办被接手过记在 `Autopilot/intake.json`。
 
 也可以用命令行（比如在别的 Claude 会话里往看板加任务）：
 
 ```sh
 S="$HOME/Library/Application Support/VirtualWorkplace/Autopilot"
-python3 "$S/bin/dewdesk_autopilot.py" add --title "给导出加 CSV" --repo ~/code/app --detail "只动 Exporter"
+python3 "$S/bin/dewdesk_autopilot.py" add --title "给导出加 CSV" --repo ~/code/app --detail "只动 Exporter"   # --repo 也可以是放着多个仓库的目录
 python3 "$S/bin/dewdesk_autopilot.py" list
-python3 "$S/bin/dewdesk_autopilot.py" config --enabled on --threshold 60
+python3 "$S/bin/dewdesk_autopilot.py" config --enabled on --threshold 60 --auto-intake off
 ```
+
+任务可以挂到一个项目和统筹它的会话下面（两个都是可选的标签，脚本只保存、不解读）；`--source-note <待办 id>` 记下它对应哪条待办：
+
+```sh
+python3 "$S/bin/dewdesk_autopilot.py" add --title "补导出测试" --repo ~/code/app --project <分组 id> --parent-session <会话 id>
+python3 "$S/bin/dewdesk_autopilot.py" update <任务 id> link --project <分组 id>     # 传空字符串即清除
+```
+
+在 `tasks.json` 里对应 `project` 和 `parent_session` 两个字段，没有时为 `null`。
 
 ## 它怎么工作
 
-- **看板**：`Autopilot/tasks.json`。任务状态：排队中 → 正在做 / 推进中 → 待验收；中途可能是待你确认、卡住了、失败、已暂停。
+- **看板**：`Autopilot/tasks.json`。任务状态：排队中 → 正在做 / 推进中 → 待验收；中途可能是待你确认、卡住了、失败、已暂停。仓库还没选定的任务在看板上显示「待选仓库」，这时还没有副本。
 - **用量**：每次 Claude 调用都会带回订阅的 5 小时和 7 天窗口用量。「剩余用量」取两个窗口里更紧的那个。读数超过 30 分钟不算数，会先用一次极小的 Haiku 调用重新读；读不到（比如用的是 API key 而不是订阅登录）就不开工。运行途中剩余用量跌破比例，当轮立刻停下，恢复后从原会话接着做。
 - **一轮一轮做**：每个任务在自己的会话里推进，每轮结束 Claude 自己判断：做完了（交给你验收）、还要继续、需要确认、或卡住。默认最多 6 轮（`config.json` 的 `max_rounds`），到上限先交给你看。
+- **它问你问题时**：有事要你拍板、而不是等某条命令被批准时，任务停在「待你确认」，显示「需要你答复：……」。点「同意」是按它建议的做，「不同意」是让它换做法；想具体回答，用「补充说明」写一句，发送后它带着你的话接着做，不用再点别的。排队等批准的命令不受影响：那仍然要你逐条批准。
 - **汇报**：`Autopilot/reports/<任务>.md`，每轮追加：做了什么、怎么验证的、风险和下一步，外加提交列表、改动统计、本轮花费。任务板上每行的「汇报」按钮直接打开。
 - **门外访客**：任务需要你确认、做完待验收、卡住或失败时，门外会多一位高优先级访客（便签 id 以 `auto-` 开头）；处理完自动离开。`config.json` 里 `"visitors": false` 可关。
 
@@ -31,12 +54,14 @@ python3 "$S/bin/dewdesk_autopilot.py" config --enabled on --threshold 60
 
 | 层 | 做了什么 |
 | --- | --- |
-| 副本 | 每个任务一个 `git worktree`，在 `Autopilot/worktrees/<任务>`，本地分支 `dewdesk-auto/<任务>`。你的工作目录、当前分支、未提交改动都不会被碰。 |
+| 副本 | 每个任务一个 `git worktree`，在 `Autopilot/worktrees/<任务>`，本地分支 `dewdesk-auto/<任务>`。你的工作目录、当前分支、未提交改动都不会被碰。多仓库目录里的「选仓库」一步没有副本，也不需要：它只能读。 |
 | 钩子 | 每轮都装一个 PreToolUse 钩子，逐条检查工具调用：改文件只许在副本和临时目录里；MCP 工具一律拒绝；可能触及线上或共享环境的命令一律拦下并排队。钩子自己出错时按拒绝处理。 |
 | 权限 | `--permission-mode dontAsk` + 固定工具清单，不加载 MCP 服务器，不加载 skills / 斜杠命令。 |
 | 约定 | 系统提示里写明以上规则，并要求需要线上操作时走确认，不要绕。 |
 
 会被拦下并等你确认的：`git push`、改 git 远端、`gh` 的写操作（开/合 PR、发 release、评论等）、kubectl / helm / terraform / 各家云 CLI、发布包（npm / cargo / twine…）、`docker push`、ssh / scp / rsync、数据库客户端、公司内部平台和消息工具（lark-cli、bits、tce、tcc…）、`sudo` / `launchctl` / `osascript` 等系统级命令、向非本机地址发写请求的 curl / wget。
+
+工具名只有在会被执行的位置才算数：`tcc get …`、`env X=1 ssh host`、`npx vercel deploy` 会被拦；`cat clients/tcc/a.go`、`gofmt -l clients/tcc`、`grep -rn tcc .` 这类只是读一个同名的目录或搜一个词，不拦。命令里出现 `bash -c`、`eval`、`xargs`、`$(…)` 等包装时无法判断哪个词会被执行，整条命令里出现这些名字就拦。
 
 在任务板或菜单里「批准」后，**只放行那一条一字不差的命令**；「拒绝」则告诉它换办法或在汇报里说明。验收只是标记状态——合并、推送永远由你来做。
 
@@ -50,13 +75,14 @@ python3 "$S/bin/dewdesk_autopilot.py" config --enabled on --threshold 60
 
 | 文件 | 谁写 | 内容 |
 | --- | --- | --- |
-| `config.json` | app / 命令行 | `enabled`、`min_remaining_percent`，可选 `max_rounds`、`model`、`round_timeout_minutes`、`claude_path`、`visitors` |
+| `config.json` | app / 命令行 | `enabled`、`min_remaining_percent`、`auto_intake`，可选 `max_rounds`、`model`、`round_timeout_minutes`、`claude_path`、`visitors` |
 | `tasks.json` | 脚本 | 看板 |
+| `intake.json` | 脚本 | 被自动接手过的待办和各自的下落（在做、已验收、被你拿回、被退回及原因） |
 | `usage.json` / `status.json` | 脚本 | 最近的用量读数；runner 在做什么 |
 | `reports/` `logs/` `worktrees/` | 脚本 | 汇报、每轮原始输出、副本 |
 | `bin/dewdesk_autopilot.py` | app | 实际运行的脚本副本 |
 
-从看板移除任务不会删除副本和分支；确认不要了再自己 `git worktree remove` 和删分支。
+从看板移除任务不会删除副本和分支；确认不要了再自己 `git worktree remove` 和删分支。唯一的例外是被退回的待办：那份副本没有任何提交和改动，脚本会连同它的本地分支一起清掉。
 
 ## 验证
 
@@ -64,4 +90,4 @@ python3 "$S/bin/dewdesk_autopilot.py" config --enabled on --threshold 60
 ./scripts/test-autopilot.sh
 ```
 
-覆盖：钩子对放行 / 排队 / 拒绝三类命令的判断（含 `bash -c`、`$(…)`、`xargs` 等包装），用量计算，以及用假的 `claude` 跑完整的一轮——副本创建、原仓库不变、汇报、续做、轮数上限、确认流程、中途关闭；再加 app 侧的读状态、菜单和任务板。
+覆盖：钩子对放行 / 排队 / 拒绝三类命令的判断（含 `bash -c`、`$(…)`、`xargs` 等包装），用量计算，以及用假的 `claude` 跑完整的一轮——副本创建、原仓库不变、汇报、续做、轮数上限、确认流程、中途关闭、自动接手待办（一次两条、只接一次、做不了的退回）、多仓库目录里先选仓库（只读、只能选列出的仓库）；再加 app 侧的读状态、菜单和任务板。

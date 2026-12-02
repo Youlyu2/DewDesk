@@ -3,8 +3,9 @@ import AppKit
 /// 自主工作: a task board that a headless Claude works through on its own
 /// while the remaining usage stays above a threshold the person picks.
 ///
-/// The app owns three things: the on/off switch, the threshold, and starting
-/// the runner script while the switch is on. All the work, and the rules that
+/// The app owns the on/off switch, the threshold, starting the runner script
+/// while the switch is on, and offering it the person's open to-dos so nobody
+/// has to type a goal in. All the work, and the rules that
 /// keep it inside a git worktree copy and away from anything shared or in
 /// production, live in `integrations/autopilot/dewdesk_autopilot.py`.
 struct AutopilotTask: Equatable {
@@ -14,7 +15,9 @@ struct AutopilotTask: Equatable {
         let reason: String
         let state: String
         var isPending: Bool { state == "pending" }
-        /// What the person is asked to allow, in one line.
+        /// Something to answer, not a command to let through.
+        var isQuestion: Bool { command.isEmpty }
+        /// What the person is asked to allow or decide, in one line.
         var summary: String { command.isEmpty ? reason : command }
     }
 
@@ -30,6 +33,16 @@ struct AutopilotTask: Equatable {
     var report: String?
     var worktree: String?
     var branch: String?
+    /// The project (a Claude sidebar group id) the task belongs to, and the
+    /// session that coordinates it. Optional labels: the runner stores them
+    /// and never acts on them.
+    var project: String?
+    var parentSession: String?
+    /// The person's to-do this task was taken from, when nobody typed it in.
+    var sourceNote: String?
+    /// A folder holding several repositories. Set while `repo` is still empty:
+    /// the task's first step is choosing which of them it belongs to.
+    var workspace: String?
     var confirmations: [Confirmation] = []
 
     var pending: [Confirmation] { confirmations.filter(\.isPending) }
@@ -42,7 +55,10 @@ struct AutopilotTask: Equatable {
         "review": "待验收", "blocked": "卡住了", "failed": "失败", "paused": "已暂停", "accepted": "已验收",
     ]
     var statusLabel: String { Self.statusLabels[status] ?? status }
-    var repoName: String { URL(fileURLWithPath: repo).lastPathComponent }
+    var repoName: String {
+        if !repo.isEmpty { return URL(fileURLWithPath: repo).lastPathComponent }
+        return workspace.map { "\(URL(fileURLWithPath: $0).lastPathComponent)（待选仓库）" } ?? "待选仓库"
+    }
 }
 
 struct AutopilotBoard: Equatable {
@@ -62,6 +78,27 @@ struct AutopilotBoard: Equatable {
     var runnerAlive = false
     var runnerState: String?
     var runnerMessage: String?
+
+    /// A to-do Claude looked at and gave back: not work it can do in a copy.
+    struct ReturnedTodo: Equatable {
+        let note: String
+        let title: String
+        let reason: String
+        var report: String?
+    }
+    /// The runner holds at most this many to-dos it has not finished with.
+    static let intakeAhead = 2
+    /// Take the person's open to-dos onto the board without being asked.
+    var autoIntake = true
+    /// Every to-do ever taken. One is never taken twice, whatever became of it.
+    var takenNotes: Set<String> = []
+    /// To-dos whose task is over: accepted, taken back by the person, or given back.
+    var releasedNotes: Set<String> = []
+    var returned: [ReturnedTodo] = []
+
+    /// To-dos an open task on the board stands for.
+    var heldNotes: Set<String> { Set(openTasks.compactMap(\.sourceNote)) }
+    var intakeInHand: Int { tasks.filter { $0.sourceNote != nil && $0.canPause }.count }
 
     var openTasks: [AutopilotTask] { tasks.filter(\.isOpen) }
     var pendingConfirmations: Int { openTasks.reduce(0) { $0 + $1.pending.count } }
@@ -86,9 +123,13 @@ struct AutopilotBoard: Equatable {
         if !runnerAlive { return "已开启，正在启动…" }
         return runnerMessage ?? "已开启"
     }
+
+    var emptyLine: String {
+        enabled && autoIntake ? "看板是空的：没有可以自动接手的待办" : "看板是空的，先加一个任务"
+    }
 }
 
-/// Reads the runner's files and writes the two settings the app owns.
+/// Reads the runner's files and writes the settings the app owns.
 struct AutopilotStore {
     let directory: URL
     private static let maximumFileSize = 8 * 1024 * 1024
@@ -105,6 +146,19 @@ struct AutopilotStore {
             board.enabled = config["enabled"] as? Bool ?? false
             if let value = (config["min_remaining_percent"] as? NSNumber)?.intValue,
                AutopilotBoard.thresholds.contains(value) { board.threshold = value }
+            board.autoIntake = config["auto_intake"] as? Bool ?? true
+        }
+        if let ledger = object("intake.json")?["notes"] as? [String: Any] {
+            board.takenNotes = Set(ledger.keys)
+            board.releasedNotes = Set(ledger.compactMap { note, value in
+                ["done", "returned", "declined"].contains((value as? [String: Any])?["state"] as? String ?? "") ? note : nil
+            })
+            board.returned = ledger.compactMap { note, value -> (String, AutopilotBoard.ReturnedTodo)? in
+                guard let entry = value as? [String: Any], entry["state"] as? String == "declined" else { return nil }
+                return (entry["at"] as? String ?? "", .init(note: note, title: String((entry["title"] as? String ?? note).prefix(120)),
+                                                             reason: String((entry["reason"] as? String ?? "").prefix(400)),
+                                                             report: entry["report"] as? String))
+            }.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1.note < $1.1.note }.prefix(20).map(\.1)
         }
         if let raw = object("tasks.json")?["tasks"] as? [[String: Any]] {
             board.tasks = raw.compactMap(Self.task)
@@ -153,6 +207,10 @@ struct AutopilotStore {
         task.report = raw["report"] as? String
         task.worktree = raw["worktree"] as? String
         task.branch = raw["branch"] as? String
+        task.project = (raw["project"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        task.parentSession = (raw["parent_session"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        task.sourceNote = (raw["source_note"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        task.workspace = (raw["workspace"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         task.confirmations = (raw["confirmations"] as? [[String: Any]] ?? []).compactMap { entry in
             guard let id = entry["id"] as? String, let state = entry["state"] as? String else { return nil }
             return .init(id: id, command: entry["command"] as? String ?? "", reason: entry["reason"] as? String ?? "", state: state)
@@ -161,6 +219,7 @@ struct AutopilotStore {
     }
 
     func setEnabled(_ enabled: Bool) throws { try update { $0["enabled"] = enabled } }
+    func setAutoIntake(_ enabled: Bool) throws { try update { $0["auto_intake"] = enabled } }
     func setThreshold(_ percent: Int) throws {
         guard AutopilotBoard.thresholds.contains(percent) else { return }
         try update { $0["min_remaining_percent"] = percent }
@@ -172,6 +231,87 @@ struct AutopilotStore {
         let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent("config.json"), options: .atomic)
+    }
+}
+
+/// Turns the person's open to-dos into what the runner's `intake` command takes.
+enum AutopilotIntake {
+    /// A to-do filed under a project, with what the project knows about where its work happens.
+    struct Todo: Equatable {
+        var id: String
+        var text: String
+        var priority = 1
+        var project: String
+        var folder: String?
+        var parentSession: String?
+        /// Where work on it already happens: a conversation, or `autopilot`.
+        var session: String?
+    }
+
+    struct Offer: Equatable {
+        var note: String
+        var title: String
+        var detail: String
+        /// The project's folder, and its repository when that is certain. When
+        /// it is not (a folder holding several), the runner chooses one first.
+        var folder: String
+        var repo: String?
+        var priority: Int
+        var project: String
+        var parentSession: String?
+
+        var json: [String: Any] {
+            var object: [String: Any] = ["note": note, "title": title, "detail": detail, "folder": folder,
+                                         "priority": priority, "project": project]
+            if let repo { object["repo"] = repo }
+            if let parentSession { object["parent_session"] = parentSession }
+            return object
+        }
+    }
+
+    /// The repository behind a project folder, or nil when that is a guess:
+    /// the folder itself, a folder inside a checkout (the runner finds the
+    /// root), or the only checkout the folder holds.
+    static func repository(for folder: String?, checkouts: [String], isRepository: (String) -> Bool) -> String? {
+        guard var folder, folder.hasPrefix("/") else { return nil }
+        while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+        if checkouts.contains(folder) || isRepository(folder) { return folder }
+        if checkouts.contains(where: { folder.hasPrefix($0 + "/") }) { return folder }
+        let inside = checkouts.filter { $0.hasPrefix(folder + "/") }
+        return inside.count == 1 ? inside[0] : nil
+    }
+
+    /// What to offer, in the order given. Skipped: to-dos already started or
+    /// taken once, the app's own notices, and projects without a folder.
+    static func offers(todos: [Todo], taken: Set<String>, checkouts: [String], isRepository: (String) -> Bool) -> [Offer] {
+        todos.compactMap { todo in
+            guard todo.session == nil, !todo.id.hasPrefix("auto-"), !todo.id.hasPrefix("project-"), !taken.contains(todo.id),
+                  var folder = todo.folder, folder.hasPrefix("/") else { return nil }
+            while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+            let repo = repository(for: folder, checkouts: checkouts, isRepository: isRepository)
+            let lines = todo.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let title = String((lines.first ?? "").trimmingCharacters(in: .whitespaces).prefix(120))
+            guard !title.isEmpty else { return nil }
+            return Offer(note: todo.id, title: title,
+                         detail: lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : "",
+                         folder: folder, repo: repo, priority: min(2, max(0, todo.priority)), project: todo.project,
+                         parentSession: todo.parentSession)
+        }
+    }
+}
+
+extension AutopilotIntake {
+    /// The mark a to-do carries while 自主工作 works on it.
+    static let marker = "autopilot"
+
+    /// Which to-dos should gain or lose that mark, so that it is on exactly
+    /// while an open task stands for the to-do. A to-do the board never knew
+    /// (handed over before this existed) keeps whatever it has.
+    static func markers(notes: [(id: String, session: String?)], board: AutopilotBoard) -> (mark: [String], clear: [String]) {
+        let held = board.heldNotes
+        return (notes.filter { $0.session == nil && held.contains($0.id) }.map(\.id),
+                notes.filter { $0.session == marker && board.releasedNotes.contains($0.id) && !held.contains($0.id) }.map(\.id))
     }
 }
 
@@ -191,6 +331,12 @@ final class AutopilotController {
     private var runner: Process?
     private var timer: Timer?
     private let queue = DispatchQueue(label: "dewdesk.autopilot", qos: .utility)
+    private var intakeBusy = false
+    /// An offer that took nothing is not repeated at once: the board is
+    /// republished after every call, which would start the next one.
+    private var intakeNotBefore = Date.distantPast
+    /// To-dos the runner refused (no repository it can copy): not offered again until relaunch.
+    private var intakeRefused: Set<String> = []
 
     /// The copy of the script that runs. It sits next to the board, outside
     /// the app bundle, so the hook command a round is started with stays
@@ -238,13 +384,57 @@ final class AutopilotController {
         refreshNow()
     }
 
+    func setAutoIntake(_ enabled: Bool) {
+        do { try store.setAutoIntake(enabled); message = nil } catch { message = "保存开关失败：\(error.localizedDescription)" }
+        intakeNotBefore = .distantPast
+        refreshNow()
+    }
+
+    /// Offers the person's open to-dos to the board, best first. Safe to call
+    /// on every refresh: the script only runs when both switches are on, the
+    /// runner has room, and there is something it has not seen.
+    func intake(_ todos: [AutopilotIntake.Todo], checkouts: [String], now: Date = Date(),
+                isRepository: (String) -> Bool = { FileManager.default.fileExists(atPath: $0 + "/.git") }) {
+        guard board.enabled, board.autoIntake, !intakeBusy, now >= intakeNotBefore,
+              board.intakeInHand < AutopilotBoard.intakeAhead else { return }
+        let offers = AutopilotIntake.offers(todos: todos, taken: board.takenNotes.union(intakeRefused),
+                                            checkouts: checkouts, isRepository: isRepository)
+        guard !offers.isEmpty, installScript(),
+              let input = try? JSONSerialization.data(withJSONObject: offers.prefix(20).map(\.json)) else { return }
+        intakeBusy = true
+        let full = [scriptURL.path, "--state-dir", store.directory.path, "intake"]
+        queue.async { [run] in
+            let result = run(Self.python, full, input, 60)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.intakeBusy = false
+                let reply = result.succeeded
+                    ? (try? JSONSerialization.jsonObject(with: Data(result.output.utf8))) as? [String: Any] : nil
+                let added = (reply?["added"] as? [Any])?.count ?? 0
+                for refusal in reply?["refused"] as? [[String: Any]] ?? [] {
+                    if let note = refusal["note"] as? String { self.intakeRefused.insert(note) }
+                }
+                if reply == nil {
+                    let reason = (result.errorOutput.isEmpty ? result.output : result.errorOutput)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.message = "自动接手待办失败：\(reason.suffix(160))"
+                    self.intakeNotBefore = now.addingTimeInterval(300)
+                } else if added == 0 {
+                    self.intakeNotBefore = now.addingTimeInterval(60)
+                }
+                self.refreshNow()
+            }
+        }
+    }
+
     private func refreshNow() {
         board = store.read()
         if board.enabled { ensureRunner() }
         onChange?()
     }
 
-    func addTask(title: String, repository: String, detail: String) {
+    func addTask(title: String, repository: String, detail: String, project: String? = nil, parentSession: String? = nil,
+                 sourceNote: String? = nil) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let repository = repository.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, !repository.isEmpty else {
@@ -252,7 +442,17 @@ final class AutopilotController {
             onChange?()
             return
         }
-        command(["add", "--title", title, "--repo", repository, "--detail", detail], failure: "添加失败")
+        var arguments = ["add", "--title", title, "--repo", repository, "--detail", detail]
+        if let project, !project.isEmpty { arguments += ["--project", project] }
+        if let parentSession, !parentSession.isEmpty { arguments += ["--parent-session", parentSession] }
+        if let sourceNote, !sourceNote.isEmpty { arguments += ["--source-note", sourceNote] }
+        command(arguments, failure: "添加失败")
+    }
+
+    /// Files a task under a project and its coordinating session; nil clears a link.
+    func link(_ task: AutopilotTask, project: String?, parentSession: String?) {
+        command(["update", task.id, "link", "--project", project ?? "", "--parent-session", parentSession ?? ""],
+                failure: "归入项目失败")
     }
 
     /// pause / resume / retry / accept / remove
@@ -383,6 +583,10 @@ final class AutopilotMenus: NSObject, NSMenuDelegate {
             entry.state = percent == board.threshold ? .on : .off
         }
         thresholdItem.submenu = thresholds
+        let intake = menu.addItem(withTitle: "自动接手待办", action: #selector(toggleIntake(_:)), keyEquivalent: "")
+        intake.target = self
+        intake.state = board.autoIntake ? .on : .off
+        intake.toolTip = "开着时，归到某个项目下的待办会自己进看板，一次最多拿两条。项目目录里有好几个仓库时，先只读地判断该在哪个仓库做；不适合靠改代码推进的会原样退回。"
         let waiting = board.openTasks.flatMap { task in task.pending.map { (task, $0) } }
         if !waiting.isEmpty {
             menu.addItem(.separator())
@@ -392,7 +596,7 @@ final class AutopilotMenus: NSObject, NSMenuDelegate {
                 item.toolTip = "\(confirmation.summary)\n\(confirmation.reason)"
                 let choices = NSMenu(title: item.title)
                 choices.autoenablesItems = false
-                for (title, approve) in [("批准这一条", true), ("拒绝", false)] {
+                for (title, approve) in confirmation.isQuestion ? [("同意它的建议", true), ("不同意", false)] : [("批准这一条", true), ("拒绝", false)] {
                     let choice = choices.addItem(withTitle: title, action: #selector(decide(_:)), keyEquivalent: "")
                     choice.target = self
                     choice.representedObject = [task.id, confirmation.id, approve ? "approve" : "deny"]
@@ -402,12 +606,17 @@ final class AutopilotMenus: NSObject, NSMenuDelegate {
         }
         let open = board.openTasks
         menu.addItem(.separator())
-        if open.isEmpty { info("看板是空的，先加一个任务", in: menu) }
+        if open.isEmpty { info(board.emptyLine, in: menu) }
         for task in open.prefix(Self.maximumTaskRows) {
             info("\(task.title) · \(task.statusLabel)" + (task.rounds > 0 ? " · \(task.rounds) 轮" : ""), in: menu,
                  tip: [task.summary, task.lastResult, task.repo].compactMap { $0 }.joined(separator: "\n"))
         }
         if open.count > Self.maximumTaskRows { info("还有 \(open.count - Self.maximumTaskRows) 个，见任务板", in: menu) }
+        if !board.returned.isEmpty {
+            menu.addItem(.separator())
+            info("已退回 \(board.returned.count) 条待办（不适合在副本里做）：", in: menu)
+            for todo in board.returned.prefix(5) { info("\(todo.title)", in: menu, tip: todo.reason) }
+        }
         menu.addItem(.separator())
         let panel = menu.addItem(withTitle: "打开任务板…", action: #selector(showBoard), keyEquivalent: "5")
         panel.target = self
@@ -416,6 +625,7 @@ final class AutopilotMenus: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggle(_ sender: NSMenuItem) { controller.setEnabled(sender.state != .on) }
+    @objc private func toggleIntake(_ sender: NSMenuItem) { controller.setAutoIntake(sender.state != .on) }
     @objc private func chooseThreshold(_ sender: NSMenuItem) {
         guard let percent = sender.representedObject as? Int else { return }
         controller.setThreshold(percent)
@@ -455,6 +665,7 @@ private final class AutopilotRows: NSStackView {
 final class AutopilotPanelController: NSWindowController {
     var onToggle: ((Bool) -> Void)?
     var onThreshold: ((Int) -> Void)?
+    var onAutoIntake: ((Bool) -> Void)?
     var onAdd: ((_ title: String, _ repository: String, _ detail: String) -> Void)?
     var onAction: ((_ action: String, AutopilotTask) -> Void)?
     var onNote: ((String, AutopilotTask) -> Void)?
@@ -466,6 +677,7 @@ final class AutopilotPanelController: NSWindowController {
     var askNote: ((AutopilotTask, @escaping (String) -> Void) -> Void)?
 
     private var enableBox: NSButton!
+    private var intakeBox: NSButton!
     private var thresholdPopup: NSPopUpButton!
     private let status = NSTextField(labelWithString: "")
     private let usage = NSTextField(labelWithString: "")
@@ -473,13 +685,18 @@ final class AutopilotPanelController: NSWindowController {
     private let repositoryField = NSComboBox()
     private let detailField = NSTextField()
     private let rows = AutopilotRows()
-    private var rendered: [AutopilotTask]?
+    private struct Rendered: Equatable {
+        var tasks: [AutopilotTask]
+        var returned: [AutopilotBoard.ReturnedTodo]
+        var empty: String
+    }
+    private var rendered: Rendered?
 
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let muted = NSColor(srgbRed: 0.43, green: 0.47, blue: 0.43, alpha: 1)
-    private static let blue = NSColor(srgbRed: 0.20, green: 0.40, blue: 0.65, alpha: 1)
-    private static let red = NSColor(srgbRed: 0.65, green: 0.24, blue: 0.17, alpha: 1)
-    private static let green = NSColor(srgbRed: 0.18, green: 0.47, blue: 0.30, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let muted = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
+    private static let blue = NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
+    private static let red = NSColor(srgbRed: 0.969, green: 0.298, blue: 0.192, alpha: 1)
+    private static let green = NSColor(srgbRed: 0.18, green: 0.68, blue: 0.29, alpha: 1)
 
     init() {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 720, height: 680),
@@ -489,7 +706,7 @@ final class AutopilotPanelController: NSWindowController {
         window.contentMinSize = NSSize(width: 600, height: 420)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.center()
         buildInterface(in: window)
     }
@@ -502,6 +719,7 @@ final class AutopilotPanelController: NSWindowController {
 
     func update(board: AutopilotBoard, message: String?) {
         enableBox.state = board.enabled ? .on : .off
+        intakeBox.state = board.autoIntake ? .on : .off
         thresholdPopup.selectItem(withTag: board.threshold)
         status.stringValue = message ?? board.statusLine
         status.textColor = message == nil ? Self.muted : Self.red
@@ -512,17 +730,39 @@ final class AutopilotPanelController: NSWindowController {
             repositoryField.addItems(withObjectValues: known)
             if repositoryField.stringValue.isEmpty, let first = known.first { repositoryField.stringValue = first }
         }
-        guard rendered != board.tasks else { return }
-        rendered = board.tasks
+        let empty = board.autoIntake
+            ? "看板是空的。归到某个项目下的待办会自己进来；也可以在上面手写一个任务。"
+            : "看板是空的。在上面写一个任务，选好仓库，加入看板。"
+        let next = Rendered(tasks: board.tasks, returned: board.returned, empty: empty)
+        guard rendered != next else { return }
+        rendered = next
         for view in rows.arrangedSubviews { rows.removeArrangedSubview(view); view.removeFromSuperview() }
         let open = board.openTasks, closed = board.tasks.filter { !$0.isOpen }
         if open.isEmpty {
-            rows.addArrangedSubview(label("看板是空的。在上面写一个任务，选好仓库，加入看板。", size: 12, color: Self.muted, identifier: "autopilot-empty"))
+            rows.addArrangedSubview(label(empty, size: 12, color: Self.muted, identifier: "autopilot-empty"))
         }
         for task in open { add(task) }
         if !closed.isEmpty {
             rows.addArrangedSubview(label("已验收 \(closed.count) 个", size: 11, color: Self.muted, identifier: "autopilot-closed"))
             for task in closed.suffix(5) { add(task) }
+        }
+        if !board.returned.isEmpty {
+            rows.addArrangedSubview(label("已退回 \(board.returned.count) 条待办：不适合在副本里做，仍在你的待办里", size: 11,
+                                          color: Self.muted, identifier: "autopilot-returned"))
+            for todo in board.returned { add(todo) }
+        }
+    }
+
+    private func add(_ todo: AutopilotBoard.ReturnedTodo) {
+        let title = label(todo.title, size: 12, weight: .medium, color: Self.ink, identifier: "autopilot-returned-title:\(todo.note)")
+        let reason = label(todo.reason, size: 11, color: Self.muted, identifier: "autopilot-returned-reason:\(todo.note)")
+        reason.toolTip = todo.reason
+        reason.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = line([title, reason])
+        if let report = todo.report {
+            row.addArrangedSubview(AutopilotButton("汇报", identifier: "autopilot-returned-report:\(todo.note)") { [weak self] in
+                self?.onOpen?(URL(fileURLWithPath: report))
+            })
         }
     }
 
@@ -561,6 +801,7 @@ final class AutopilotPanelController: NSWindowController {
         let title = label(task.title, size: 13, weight: .semibold, color: Self.ink, identifier: "autopilot-title:\(task.id)")
         title.toolTip = task.detail.isEmpty ? task.title : task.detail
         var facts = [task.statusLabel, task.repoName]
+        if task.sourceNote != nil { facts.append("来自待办") }
         if task.rounds > 0 { facts.append("\(task.rounds) 轮") }
         if task.cost > 0 { facts.append(String(format: "约 $%.2f", task.cost)) }
         let state = label(facts.joined(separator: " · "), size: 11, weight: .medium, color: color(for: task.status),
@@ -599,7 +840,8 @@ final class AutopilotPanelController: NSWindowController {
         }
         if task.status != "running" {
             let remove = AutopilotButton("移除", identifier: "autopilot-remove:\(task.id)") { [weak self] in self?.onAction?("remove", task) }
-            remove.toolTip = "从看板移除。副本和分支不会被删除"
+            remove.toolTip = task.sourceNote == nil ? "从看板移除。副本和分支不会被删除"
+                : "从看板移除。这条待办不会再被自动接手，仍在你的待办里。副本和分支不会被删除"
             head.addArrangedSubview(remove)
         }
         let summary = [task.lastResult, task.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — ")
@@ -610,15 +852,17 @@ final class AutopilotPanelController: NSWindowController {
             rows.setCustomSpacing(4, after: detail)
         }
         for confirmation in task.pending {
-            let what = label("需要确认：\(confirmation.summary)", size: 11, weight: .medium, color: Self.red,
+            let question = confirmation.isQuestion
+            let what = label("\(question ? "需要你答复" : "需要确认")：\(confirmation.summary)", size: 11, weight: .medium, color: Self.red,
                              identifier: "autopilot-confirm:\(confirmation.id)")
-            what.toolTip = "\(confirmation.summary)\n\(confirmation.reason)"
+            what.toolTip = question ? "\(confirmation.summary)\n完整的问题在汇报里。" : "\(confirmation.summary)\n\(confirmation.reason)"
             what.setContentHuggingPriority(.init(1), for: .horizontal)
-            let approve = AutopilotButton("批准", identifier: "autopilot-approve:\(confirmation.id)") { [weak self] in
+            let approve = AutopilotButton(question ? "同意" : "批准", identifier: "autopilot-approve:\(confirmation.id)") { [weak self] in
                 self?.onDecide?(confirmation, task, true)
             }
-            approve.toolTip = "只放行这一条完全相同的命令"
-            let deny = AutopilotButton("拒绝", identifier: "autopilot-deny:\(confirmation.id)") { [weak self] in
+            approve.toolTip = question ? "按它建议的做。想具体回答，用「补充说明」：发送后它会带着你的话接着做"
+                : "只放行这一条完全相同的命令"
+            let deny = AutopilotButton(question ? "不同意" : "拒绝", identifier: "autopilot-deny:\(confirmation.id)") { [weak self] in
                 self?.onDecide?(confirmation, task, false)
             }
             _ = line([what, approve, deny])
@@ -644,6 +888,7 @@ final class AutopilotPanelController: NSWindowController {
     }
 
     @objc private func toggled() { onToggle?(enableBox.state == .on) }
+    @objc private func intakeToggled() { onAutoIntake?(intakeBox.state == .on) }
     @objc private func thresholdChosen() { onThreshold?(thresholdPopup.selectedTag()) }
     @objc private func chooseFolder() {
         let panel = NSOpenPanel()
@@ -666,6 +911,10 @@ final class AutopilotPanelController: NSWindowController {
         enableBox = NSButton(checkboxWithTitle: "开启自主工作", target: self, action: #selector(toggled))
         enableBox.identifier = NSUserInterfaceItemIdentifier("autopilot-enabled")
         enableBox.font = .systemFont(ofSize: 14, weight: .semibold)
+        intakeBox = NSButton(checkboxWithTitle: "自动接手待办", target: self, action: #selector(intakeToggled))
+        intakeBox.identifier = NSUserInterfaceItemIdentifier("autopilot-intake")
+        intakeBox.font = .systemFont(ofSize: 12)
+        intakeBox.toolTip = "开着时，归到某个项目下的待办会自己进看板，一次最多拿两条。项目目录里有好几个仓库时，先只读地判断该在哪个仓库做；不适合靠改代码推进的会原样退回。"
         let before = label("剩余用量高于", size: 12, color: Self.ink, identifier: "autopilot-threshold-before")
         thresholdPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         thresholdPopup.identifier = NSUserInterfaceItemIdentifier("autopilot-threshold")
@@ -679,7 +928,8 @@ final class AutopilotPanelController: NSWindowController {
         let after = label("才开工", size: 12, color: Self.ink, identifier: "autopilot-threshold-after")
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let top = NSStackView(views: [enableBox, spacer, before, thresholdPopup, after])
+        let top = NSStackView(views: [enableBox, intakeBox, spacer, before, thresholdPopup, after])
+        top.setCustomSpacing(14, after: enableBox)
         top.orientation = .horizontal
         top.alignment = .centerY
         top.spacing = 6
@@ -728,7 +978,7 @@ final class AutopilotPanelController: NSWindowController {
         scroll.borderType = .noBorder
         scroll.documentView = rows
         let footnote = NSTextField(wrappingLabelWithString:
-            "每个任务都在自己的 git worktree 副本和本地分支里做，你的工作目录不会被改动。推送、开/合 PR、部署、发布、连远端机器、写远端接口或数据库、发消息等操作会被拦下并排到这里等你确认，批准后只放行那一条命令。剩余用量低于设定比例时自动停下，恢复后接着做。")
+            "每个任务都在自己的 git worktree 副本和本地分支里做，你的工作目录不会被改动。推送、开/合 PR、部署、发布、连远端机器、写远端接口或数据库、发消息等操作会被拦下并排到这里等你确认，批准后只放行那一条命令。剩余用量低于设定比例时自动停下，恢复后接着做。自动接手的待办仍在你的待办里，标着「已交给自主工作」；任务验收或移除后标记消失，待办本身由你划掉。")
         footnote.font = .systemFont(ofSize: 11)
         footnote.textColor = Self.muted
         for view in [top, status, usage, form, scroll, footnote] as [NSView] {
