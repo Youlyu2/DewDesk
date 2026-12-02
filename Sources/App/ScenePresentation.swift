@@ -147,6 +147,9 @@ final class ScenePresentationController {
             let window = Self.makeDesktopWindow(frame: screen.frame)
             let scene = WorkplaceSceneView(frame: CGRect(origin: .zero, size: screen.frame.size))
             scene.maximumFramesPerSecond = 15
+            // Pixel art behind the desktop icons: 1x is enough and costs a
+            // quarter of the memory on Retina screens.
+            scene.fixedContentsScale = 1
             scene.autoresizingMask = [.width, .height]
             scene.snapshot = snapshot
             scene.background = DisplaySceneRouting.background(for: screen, world: snapshot.world ?? SceneWorld())

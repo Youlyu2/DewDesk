@@ -90,8 +90,8 @@ final class PendingNoteInbox {
         notes = next
     }
 
-    /// Ties a task to the conversation (or 自主工作) now working on it. The
-    /// task stays on the list; only the person removes it.
+    /// Ties a task to the conversation now working on it. The task stays on
+    /// the list; only the person removes it.
     func setSession(id: String, to session: String?) throws {
         try ensureWritable()
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }

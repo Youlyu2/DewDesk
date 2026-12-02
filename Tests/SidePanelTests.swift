@@ -86,16 +86,11 @@ enum SidePanelTests {
                && content.groups[1].rows.last?.depth == 1 && content.groups[1].rows[3].opens == .task
                && content.groups[1].rows[1].opens == .conversation(URL(string: "claude://code/continue?session=local_w")!),
                "rows show their state; a conversation opens in Claude, a task not started opens the board")
-        var pilotEntry = entry("autopilot-a1", .autopilot(needsYou: true, running: false, label: "待你确认"))
-        pilotEntry.link = URL(fileURLWithPath: "/tmp/report.md")
-        expect(SidePanelContent.row(pilotEntry, project: nil).opens == .autopilot,
-               "a 自主工作 task opens its own dialog, never its report file in some editor")
 
         // The panel itself.
         let panel = SidePanelController()
-        var opened: [URL] = [], shownPilot = 0, actions: [ProjectAction] = []
+        var opened: [URL] = [], actions: [ProjectAction] = []
         panel.onOpen = { opened.append($0) }
-        panel.onShowAutopilot = { shownPilot += 1 }
         panel.onAction = { actions.append($0) }
         panel.update(projects: projects, now: start)
         let root = panel.window?.contentView
@@ -109,8 +104,7 @@ enum SidePanelTests {
         expect(panel.tab == .messages && (find("side-row:waiting:local_w") as NSView?) != nil && (find("side-row:cg-a:local_r") as NSView?) == nil,
                "the panel opens on 消息, which lists what waits on you")
         (find("side-row:waiting:local_w") as NSButton?)?.performClick(nil)
-        expect(opened == [URL(string: "claude://code/continue?session=local_w")!] && shownPilot == 0,
-               "a conversation opens in Claude")
+        expect(opened == [URL(string: "claude://code/continue?session=local_w")!], "a conversation opens in Claude")
         panel.select(.projects)
         expect(panel.collapsed == ["cg-b", "cg-c"], "a group with nothing going on starts folded")
         expect((find("side-group:waiting") as NSView?) == nil && (find("side-group:cg-a") as NSView?) != nil,
@@ -126,13 +120,13 @@ enum SidePanelTests {
         }
         let rowsByID = Dictionary(panel.content.groups.flatMap { group in group.rows.map { ("\(group.id):\($0.id)", $0) } }, uniquingKeysWith: { a, _ in a })
         let task = panel.menu(for: rowsByID["cg-a:n1"]!)
-        expect(titles(task) == ["在 Claude 里开始", "交给自主工作", "打开原链接", "—", "归到…", "—", "完成"], "a task's menu: \(titles(task))")
+        expect(titles(task) == ["在 Claude 里开始", "打开原链接", "—", "归到…", "—", "完成"], "a task's menu: \(titles(task))")
         actions.removeAll()
-        choose("在 Claude 里开始", in: task); choose("交给自主工作", in: task); choose("完成", in: task)
+        choose("在 Claude 里开始", in: task); choose("完成", in: task)
         let fileTo = task.items.first { $0.title == "归到…" }!.submenu!
         expect(titles(fileTo) == ["生活", "空的", "—", "移出项目"], "a filed task can move to another project or out: \(titles(fileTo))")
         choose("生活", in: fileTo)
-        expect(actions == [.start(noteID: "n1", project: "cg-a"), .delegate(noteID: "n1", project: "cg-a"), .done(noteID: "n1"),
+        expect(actions == [.start(noteID: "n1", project: "cg-a"), .done(noteID: "n1"),
                            .file(entryID: "n1", isNote: true, project: "cg-b")], "each item does what it says")
         let session = panel.menu(for: rowsByID["cg-b:local_q"]!)
         expect(titles(session) == ["在 Claude 里打开", "设为「生活」的统筹"], "a conversation in a Claude group: open or make it the coordinator")
@@ -194,13 +188,12 @@ enum SidePanelTests {
         if let index = startedMenu.items.firstIndex(where: { $0.title == "完成" }) { startedMenu.performActionForItem(at: index) }
         expect(startedTitles == ["在 Claude 里打开", "归到…", "完成"] && picked == [.done(noteID: "n9")],
                "a started task opens its conversation and is finished only by the person: \(startedTitles)")
-        // 我记的: the person's own tasks, across projects, not Lark's or 自主工作's.
+        // 我记的: the person's own tasks, across projects, not Lark's.
         var own = entry("n-own", .todo, ago: 100); own.noteID = "n-own"
         var lark = entry("lark-om_1", .todo, ago: 50); lark.noteID = "lark-om_1"
-        var auto = entry("auto-1", .todo, ago: 40); auto.noteID = "auto-1"
         var ownStarted = entry("local_go", .running, ago: 5); ownStarted.noteID = "n-go"
         let mixed = [Project(id: "cg-a", name: "新模型上线", coordinator: nil, entries: [own, lark, ownStarted]),
-                     Project(id: "", name: "未归类", coordinator: nil, entries: [auto, { var e = entry("n-loose", .todo, ago: 10); e.noteID = "n-loose"; return e }()])]
+                     Project(id: "", name: "未归类", coordinator: nil, entries: [{ var e = entry("n-loose", .todo, ago: 10); e.noteID = "n-loose"; return e }()])]
         let mineGroup = SidePanelContent.build(projects: mixed, now: start).groups.first { $0.id == "mine" }
         expect(mineGroup?.title == "我记的" && mineGroup?.rows.map(\.id) == ["n-loose", "n-own", "local_go"]
                && mineGroup?.rows.map(\.subtitle) == ["未归类", "新模型上线", "新模型上线"],
@@ -242,8 +235,12 @@ enum SidePanelTests {
         (find("side-row:more:a") as NSButton?)?.performClick(nil)
         expect(ran == 1 && (find("side-row:more:m") as NSView?)?.menu === sub, "更多 runs actions and offers each setting's own menu")
         panel.select(.messages)
+        expect((find("side-scene") as NSView?) == nil && panel.sceneView.window == nil,
+               "消息 is only the conversation list, no room preview")
+        panel.select(.desk)
         expect((find("side-scene") as NSView?) != nil && panel.sceneView.maximumFramesPerSecond == 8,
-               "消息 shows the room, small and at a few frames a second")
+               "工位 shows the room, at a few frames a second")
+        panel.select(.messages)
         expect(panel.window?.isVisible == false, "the test never shows a window")
 
         print("PASS: \(checks) side panel checks")

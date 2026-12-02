@@ -106,22 +106,17 @@ enum ProjectAction: Equatable {
     case file(entryID: String, isNote: Bool, project: String?)
     case done(noteID: String)
     case add(text: String, project: String?)
-    /// Hand a not-yet-started task to 自主工作 under this project.
-    case delegate(noteID: String, project: String)
     /// Move this project's Dewdesk-only conversations into its Claude sidebar group.
     case syncSidebar(project: String)
-    /// pause / resume / retry / accept on a 自主工作 task.
-    case pilot(task: String, action: String)
-    case pilotDecide(task: String, confirmation: String, approve: Bool)
-    case pilotBoard
 }
 
 /// The panel's pages, like the icon row under QQ's search box.
 enum SidePanelTab: String, CaseIterable, Equatable {
-    case messages, projects, repos, machines, more
+    case messages, desk, projects, repos, machines, more
     var title: String {
         switch self {
         case .messages: return "消息"
+        case .desk: return "工位"
         case .projects: return "项目"
         case .repos: return "仓库"
         case .machines: return "开发机"
@@ -131,6 +126,7 @@ enum SidePanelTab: String, CaseIterable, Equatable {
     var symbol: String {
         switch self {
         case .messages: return "bubble.left.and.bubble.right.fill"
+        case .desk: return "desktopcomputer"
         case .projects: return "square.grid.2x2.fill"
         case .repos: return "arrow.triangle.branch"
         case .machines: return "server.rack"
@@ -155,8 +151,6 @@ struct SidePanelContent: Equatable {
         enum Opens: Equatable {
             /// The conversation in Claude.
             case conversation(URL)
-            /// The 自主工作 board, where that task's own dialog lives.
-            case autopilot
             /// A task not started yet: the project board.
             case task
         }
@@ -196,7 +190,6 @@ struct SidePanelContent: Equatable {
         if entry.isRunning { return .running }
         if entry.status == .waiting(.finished) { return .waiting }
         if entry.isNote { return .todo }
-        if case .autopilot = entry.status { return .waiting }
         return .quiet
     }
 
@@ -204,9 +197,7 @@ struct SidePanelContent: Equatable {
         var subtitle = entry.detail
         if let project, subtitle == nil { subtitle = project.name }
         if entry.onlyInDewdesk { subtitle = "◌ 侧边栏未同步" + (subtitle.map { " · \($0)" } ?? "") }
-        // A 自主工作 task's link is its report file; clicking the row opens its dialog instead.
-        let opens: Row.Opens = entry.isAutopilot ? .autopilot : entry.isNote ? .task
-            : entry.link.map(Row.Opens.conversation) ?? .task
+        let opens: Row.Opens = entry.isNote ? .task : entry.link.map(Row.Opens.conversation) ?? .task
         return Row(id: entry.id, title: entry.title, subtitle: subtitle, status: entry.statusLabel,
                    tone: tone(entry), depth: min(2, entry.depth), opens: opens, since: entry.since,
                    entry: entry, project: owner)
@@ -218,7 +209,7 @@ struct SidePanelContent: Equatable {
         // the menu bar badge, a question left for days stays in its project only.
         let waiting = projects.flatMap { project in
             ([project.coordinator].compactMap { $0 } + project.entries)
-                .filter { $0.needsYou && ($0.isAutopilot || $0.status == .waiting(.approval)
+                .filter { $0.needsYou && ($0.status == .waiting(.approval)
                     || now.timeIntervalSince($0.since) <= ReplyItem.currentWindow) }
                 .map { ($0, project) }
         }.sorted { $0.0.since > $1.0.since }
@@ -234,11 +225,11 @@ struct SidePanelContent: Equatable {
                                 attention: true))
         }
         // 我记的: every task the person typed themself, whichever project it is in.
-        // Lark todos (lark-…) and 自主工作's own notes (auto-…) are not theirs.
+        // Lark todos (lark-…) are not theirs.
         let mine = projects.flatMap { project in
             project.entries.filter { entry in
                 guard let note = entry.noteID else { return false }
-                return !note.hasPrefix("lark-") && !note.hasPrefix("auto-") && !note.hasPrefix("project-")
+                return !note.hasPrefix("lark-") && !note.hasPrefix("project-")
             }.map { ($0, project) }
         }.sorted { a, b in
             if a.0.isNote != b.0.isNote { return a.0.isNote }
@@ -309,7 +300,6 @@ private final class RowButton: NSButton {
 final class SidePanelController: NSWindowController {
     var onOpen: ((URL) -> Void)?
     var onShowReplies: (() -> Void)?
-    var onShowAutopilot: (() -> Void)?
     var onShowMain: (() -> Void)?
     var onFrameChange: ((CGRect, EdgeDock.Edge?) -> Void)?
     /// Everything that used to live in the project window.
@@ -336,7 +326,7 @@ final class SidePanelController: NSWindowController {
     private var machineHealth: [String: DevMachineHealth] = [:]
     private var machinesChecking = false
     private var machineNote: String?
-    /// The 工位 scene, small, at the top of 消息.
+    /// The 工位 scene; only on its own page, so 消息 stays the plain conversation list.
     let sceneView = WorkplaceSceneView(frame: CGRect(x: 0, y: 0, width: 290, height: 163))
     private var sceneBanner: NSView?
     private(set) var projects: [Project] = []
@@ -404,6 +394,7 @@ final class SidePanelController: NSWindowController {
         window.setFrame(initial, display: true)
         suppressMoveTracking = false
         window.orderFrontRegardless()
+        if tab != .messages { select(.messages) }
         updateDock()
         if timer == nil {
             let next = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in self?.tick() }
@@ -572,7 +563,7 @@ final class SidePanelController: NSWindowController {
         case .projects: return "在 Claude 侧边栏里建分组，项目就会出现在这里。"
         case .repos: return repoBusy ? nil : "还没看过仓库，点上面的「同步全部」。"
         case .machines: return "还没有添加开发机。点上面的「编辑列表」。"
-        case .more: return nil
+        case .desk, .more: return nil
         }
     }
 
@@ -582,7 +573,6 @@ final class SidePanelController: NSWindowController {
         line.tap = { [weak self] in
             switch row.opens {
             case .conversation(let url): self?.onOpen?(url)
-            case .autopilot: self?.onShowAutopilot?()
             // A task has no conversation yet: a click offers what can be done with it.
             case .task: self?.popUp(rowMenu, for: "side-row:\(group):\(row.id)")
             }
@@ -660,6 +650,8 @@ final class SidePanelController: NSWindowController {
                 line.tap = { [weak self] in self?.popUp(menu, for: "side-row:machines:\(machine.ssh)") }
                 return line
             })]
+        case .desk:
+            return []
         case .more:
             return [Section(id: "more", title: "", count: "", attention: false, menu: nil, lines: (moreItems?() ?? []).map { item in
                 let row = SidePanelContent.Row(id: item.id, title: item.title, subtitle: nil, status: item.subtitle ?? "",
@@ -674,10 +666,10 @@ final class SidePanelController: NSWindowController {
         }
     }
 
-    /// What sits above a page's list: the room on 消息, the buttons on 仓库 and 开发机.
+    /// What sits above a page's list: the room on 工位, the buttons on 仓库 and 开发机.
     private func accessories() -> [NSView] {
         switch tab {
-        case .messages:
+        case .desk:
             return [banner()]
         case .repos:
             let ready = repositories.flatMap(\.checkouts).filter(\.canFastForward).count
@@ -690,7 +682,7 @@ final class SidePanelController: NSWindowController {
             return [QQActionBar(note: machineNote ?? "每 15 分钟只读检查一次。右键一台机器可以设置自动拉起。",
                                 buttons: [("立即检查", "side-machines-check", !machinesChecking && !machines.isEmpty, { [weak self] () -> Void in self?.onCheckMachines?() }),
                                           ("编辑列表", "side-machines-edit", true, { [weak self] () -> Void in self?.onEditMachines?() })])]
-        case .projects, .more:
+        case .messages, .projects, .more:
             return []
         }
     }
@@ -822,7 +814,6 @@ final class SidePanelController: NSWindowController {
         let tools = NSStackView(views: [
             tool("plus.circle", "记一件事", "side-tool-add") { [weak self] in self?.focusInput(project: nil) },
             tool("arrow.up.left.and.arrow.down.right", "沉浸全屏", "side-tool-fullscreen") { [weak self] in self?.onFullscreen?() },
-            tool("sparkles", "自主工作", "side-tool-autopilot") { [weak self] in self?.onShowAutopilot?() },
             tool("desktopcomputer", "打开工位", "side-tool-main") { [weak self] in self?.onShowMain?() }
         ])
         tools.distribution = .equalSpacing
@@ -844,6 +835,8 @@ final class SidePanelController: NSWindowController {
             button.selected = page == tab
             button.handler = { [weak self] in self?.select(page) }
             tabs.addArrangedSubview(button)
+            // Fill the bar: a button at its own height sits centred and clips its label.
+            button.heightAnchor.constraint(equalTo: tabs.heightAnchor).isActive = true
             tabButtons[page] = button
             let badge = NSTextField(labelWithString: "")
             badge.font = .systemFont(ofSize: 9, weight: .bold)
@@ -978,9 +971,6 @@ final class SidePanelController: NSWindowController {
         if entry.isNote {
             if filed {
                 menu.addItem(ActionItem("在 Claude 里开始") { [weak self] in self?.onAction?(.start(noteID: entry.id, project: row.project)) })
-                if !entry.handedToAutopilot {
-                    menu.addItem(ActionItem("交给自主工作") { [weak self] in self?.onAction?(.delegate(noteID: entry.id, project: row.project)) })
-                }
             } else {
                 let hint = NSMenuItem(title: "先归到一个项目，才能开始", action: nil, keyEquivalent: "")
                 hint.isEnabled = false
@@ -996,25 +986,6 @@ final class SidePanelController: NSWindowController {
             menu.addItem(fileMenu(entry.id, isNote: true, current: row.project))
             menu.addItem(.separator())
             menu.addItem(ActionItem("完成") { [weak self] in self?.onAction?(.done(noteID: entry.id)) })
-        } else if let pilot = entry.pilot {
-            menu.addItem(ActionItem("打开自主工作") { [weak self] in self?.onAction?(.pilotBoard) })
-            if let confirmation = pilot.confirmation {
-                menu.addItem(.separator())
-                let what = NSMenuItem(title: "要运行：\(String((pilot.confirmationText ?? "").prefix(60)))", action: nil, keyEquivalent: "")
-                what.isEnabled = false
-                menu.addItem(what)
-                menu.addItem(ActionItem("允许") { [weak self] in self?.onAction?(.pilotDecide(task: pilot.task, confirmation: confirmation, approve: true)) })
-                menu.addItem(ActionItem("拒绝") { [weak self] in self?.onAction?(.pilotDecide(task: pilot.task, confirmation: confirmation, approve: false)) })
-            }
-            menu.addItem(.separator())
-            if pilot.status == "review" { menu.addItem(ActionItem("验收") { [weak self] in self?.onAction?(.pilot(task: pilot.task, action: "accept")) }) }
-            if pilot.canPause { menu.addItem(ActionItem("暂停") { [weak self] in self?.onAction?(.pilot(task: pilot.task, action: "pause")) }) }
-            else if pilot.canResume {
-                let title = pilot.status == "review" ? "再改一轮" : pilot.status == "failed" ? "重试" : "继续"
-                let action = pilot.status == "failed" ? "retry" : "resume"
-                menu.addItem(ActionItem(title) { [weak self] in self?.onAction?(.pilot(task: pilot.task, action: action)) })
-            }
-            if let link = entry.link { menu.addItem(ActionItem("看汇报") { [weak self] in self?.onAction?(.open(link)) }) }
         } else {
             if let link = entry.link { menu.addItem(ActionItem("在 Claude 里打开") { [weak self] in self?.onAction?(.open(link)) }) }
             // A started task: it is still the person's, so it can be filed and finished.
@@ -1151,7 +1122,8 @@ final class SidePanelController: NSWindowController {
                                         dragging: mouseDown && window.frame.contains(NSEvent.mouseLocation), pinned: pinned, at: Date()),
               let dock else { return }
         let target = next == .hidden ? dock.hidden(window.frame) : dock.shown(window.frame)
-        if next == .shown { setFlashing(false) }
+        // Sliding out again always lands on the conversation list.
+        if next == .shown { setFlashing(false); if tab != .messages { select(.messages) } }
         suppressMoveTracking = true
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.18
@@ -1438,7 +1410,9 @@ private final class QQContactRow: QQHoverButton {
         title.textColor = row.tone == .quiet ? QQ.subtitle : QQ.title
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let subtitle = NSTextField(labelWithString: row.subtitle.map { "[\(row.status)] \($0)" } ?? "[\(row.status)]")
+        // One line only: a pasted command can carry newlines that would spill into the next row.
+        let oneLine = row.subtitle.map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+        let subtitle = NSTextField(labelWithString: oneLine.map { "[\(row.status)] \($0)" } ?? "[\(row.status)]")
         subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = QQ.subtitle
         subtitle.lineBreakMode = .byTruncatingTail

@@ -36,12 +36,12 @@ struct PendingNote: Codable, Equatable, Identifiable {
     /// belongs to. Absent until it is filed, by hand or by the Lark judge.
     var project: String? = nil
     /// Where the work on this task happens once started: a Claude desktop
-    /// conversation (`local_…`), or `autopilot` when handed to 自主工作. The
-    /// task itself stays until the person marks it done.
+    /// conversation (`local_…`). The task itself stays until the person marks
+    /// it done.
     var session: String? = nil
 
     static func isLinkedSession(_ value: String) -> Bool {
-        value == "autopilot" || ReplyItem.isSessionID(value)
+        ReplyItem.isSessionID(value)
     }
 
     static func isProjectID(_ value: String) -> Bool {

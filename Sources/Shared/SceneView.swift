@@ -41,6 +41,17 @@ final class WorkplaceSceneView: NSView {
         }
     }
     var isScreenSaver = false
+    /// The scene draws on the CPU into one reused bitmap of its own and hands
+    /// it to the layer. AppKit's own path for a layer-backed view on a Retina
+    /// screen uploads the room's large sprite sheets as GPU textures: 33 buffers
+    /// of 4 MB (~136 MB) for any scene view, even the side panel's small preview.
+    /// Pixels per point for that bitmap; nil follows the screen. The desktop
+    /// wallpaper uses 1: a 4K screen's frame is then ~8 MB instead of ~33 MB,
+    /// enlarged without smoothing so the pixel art stays crisp.
+    var fixedContentsScale: CGFloat? {
+        didSet { if oldValue != fixedContentsScale { frameBitmap = nil; layer?.contents = nil; needsDisplay = true } }
+    }
+    private var frameBitmap: CGContext?
     var maximumFramesPerSecond: Int = 30 {
         didSet { if timer != nil { stopAnimating(); startAnimating() } }
     }
@@ -173,10 +184,49 @@ final class WorkplaceSceneView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context=NSGraphicsContext.current?.cgContext else { return }
+        drawScene(in: context)
+    }
+
+    private func drawScene(in context: CGContext) {
         if timer == nil { animation.reset() }
         SceneRenderer.draw(in:context,bounds:bounds,snapshot:snapshot,time:ProcessInfo.processInfo.systemUptime,
                            reduceMotion:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,animation:animation,
                            background:background, viewport:resolvedViewport)
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true   // a new screen scale or colour space needs a new bitmap
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        let scale = fixedContentsScale ?? window?.backingScaleFactor ?? layer.contentsScale
+        let width = Int((bounds.width * scale).rounded()), height = Int((bounds.height * scale).rounded())
+        guard width > 0, height > 0 else { return }
+        let space = window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        if frameBitmap?.width != width || frameBitmap?.height != height || frameBitmap?.colorSpace != space {
+            frameBitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        }
+        guard let frame = frameBitmap else { return }
+        frame.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        frame.saveGState()
+        frame.scaleBy(x: scale, y: scale)
+        drawScene(in: frame)
+        frame.restoreGState()
+        layer.contentsGravity = .resize
+        layer.magnificationFilter = scale < (window?.backingScaleFactor ?? scale) ? .nearest : .linear
+        layer.contents = frame.makeImage()
+    }
+
+    /// For checks: the pixel size of the frame last handed to the layer.
+    var framePixelSize: CGSize? {
+        guard let contents = layer?.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+        let image = contents as! CGImage
+        return CGSize(width: image.width, height: image.height)
     }
 
     private var resolvedViewport: WorldViewport {
@@ -188,3 +238,4 @@ final class WorkplaceSceneView: NSView {
         return DisplaySceneRouting.viewport(for: screen, world: snapshot.world ?? SceneWorld()) ?? .companion(for: background)
     }
 }
+

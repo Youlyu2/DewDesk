@@ -45,32 +45,23 @@ enum ProjectBoardTests {
                      PendingNote(id: "n2", text: "train pipeline 稳定性\nhttps://example.com/doc", createdAt: now.addingTimeInterval(-60), slot: 1),
                      PendingNote(id: "n3", text: "验证测试环境", createdAt: now, slot: 2, project: "cg-deleted")]
         notes[0].priority = PendingNote.highPriority
-        let pilot = [ProjectAutopilotTask(id: "a1", title: "补单测", status: "review", statusLabel: "待验收", project: nil,
-                                          parentSession: "local_coord", summary: "加了 3 个用例", report: "/tmp/r.md"),
-                     ProjectAutopilotTask(id: "a3", title: "跑迁移", status: "needs_confirmation", statusLabel: "待你确认", project: al,
-                                          parentSession: nil, summary: nil, report: nil, pendingConfirmation: ("c1", "make migrate")),
-                     ProjectAutopilotTask(id: "a4", title: "整理日志", status: "working", statusLabel: "推进中", project: life, parentSession: nil),
-                     ProjectAutopilotTask(id: "a2", title: "已收", status: "accepted", statusLabel: "已验收", project: launch, parentSession: nil)]
         var overlay = ProjectBoardOverlay()
         var projects = ProjectBoard.build(groups: groups, overlay: overlay, records: records, live: live, replies: replies,
-                                          notes: notes, autopilot: pilot, now: now)
+                                          notes: notes, now: now)
         expect(projects.map(\.name) == ["新模型上线", "Train Pipeline 稳定性", "生活", "未归类"], "projects follow the sidebar, unfiled last")
         let alp = projects[1]
         expect(alp.coordinator?.id == "local_coord" && alp.coordinator?.title == "统筹", "a conversation called 统筹 leads its project")
-        expect(alp.entries.map(\.id) == ["autopilot-a1", "autopilot-a3", "local_task", "local_btw", "local_fork"],
-               "subtasks: waiting first (newest first), forks nested under what they came from, 自主工作 tasks filed by their parent: \(alp.entries.map(\.id))")
-        expect(alp.entries[3].depth == 1 && alp.entries[2].depth == 0 && alp.entries[4].depth == 0,
+        expect(alp.entries.map(\.id) == ["local_task", "local_btw", "local_fork"],
+               "subtasks: waiting first (newest first), forks nested under what they came from: \(alp.entries.map(\.id))")
+        expect(alp.entries[1].depth == 1 && alp.entries[0].depth == 0 && alp.entries[2].depth == 0,
                "a fork of a subtask is indented; a fork of the coordinator is a subtask")
-        expect(alp.entries[2].statusLabel == "等你回复" && alp.entries[2].detail == "要提交吗？" && alp.entries[4].statusLabel == "在跑"
-               && alp.entries[0].statusLabel == "自主工作 · 待验收" && alp.entries[0].needsYou && alp.entries[0].link?.path == "/tmp/r.md",
+        expect(alp.entries[0].statusLabel == "等你回复" && alp.entries[0].detail == "要提交吗？" && alp.entries[2].statusLabel == "在跑",
                "each line says where it stands")
-        expect(alp.entries[1].detail == "要运行：make migrate" && alp.entries[1].pilot?.confirmation == "c1",
-               "a command waiting for approval is shown on its task")
-        expect(alp.needsYou == 3 && alp.running == 1 && alp.summary == "3 个等你 · 1 个在跑", "the project counts what matters")
+        expect(alp.needsYou == 1 && alp.running == 1 && alp.summary == "1 个等你 · 1 个在跑", "the project counts what matters")
         let mp = projects[0]
         expect(mp.coordinator == nil && mp.entries.map(\.id) == ["n1", "local_v3"] && mp.entries[0].isNote
                && mp.entries[0].title == "下线旧模型" && mp.entries[0].detail == "顺便清理表" && mp.todo == 1,
-               "a filed task waits in its project; an accepted 自主工作 task is gone")
+               "a filed task waits in its project")
         expect(mp.folder == "/w/v3", "new conversations start where the project's conversations work")
         let unfiled = projects[3]
         expect(unfiled.entries.map(\.id) == ["n3", "n2", "local_fresh"],
@@ -163,7 +154,6 @@ enum ProjectBoardTests {
         // A started task stays the person's: it follows its conversation instead of vanishing.
         var startedNotes = notes
         startedNotes[0].session = "local_v3"
-        startedNotes[2].session = "autopilot"
         let withStarted = ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live, replies: replies,
                                              notes: startedNotes, now: now)
         let launchNow = withStarted[0].entries
@@ -171,9 +161,6 @@ enum ProjectBoardTests {
         expect(launchNow.count == 1 && startedEntry?.id == "local_v3" && startedEntry?.title == "下线旧模型" && startedEntry?.isNote == false
                && startedEntry?.link?.absoluteString == "claude://code/continue?session=local_v3",
                "the task and its conversation are one line: the task's words, the conversation's state and link: \(launchNow.map(\.id))")
-        let handed = withStarted.last?.entries.first { $0.noteID == "n3" }
-        expect(handed?.isNote == true && handed?.handedToAutopilot == true && handed?.detail?.hasPrefix("已交给自主工作") == true,
-               "a task handed to 自主工作 stays listed and says so")
         var gone = startedNotes; gone[0].session = "local_missing"
         let fallback = ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live, replies: replies,
                                           notes: gone, now: now)

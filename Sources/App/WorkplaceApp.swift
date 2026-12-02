@@ -89,10 +89,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private lazy var devMachines = DevMachineMonitor(configURL: stateURL.deletingLastPathComponent()
         .appendingPathComponent("machines.json"))
     private lazy var workbenchMenus = WorkbenchMenus(projects: projectSync, machines: devMachines)
-    private lazy var autopilot = AutopilotController(directory: stateURL.deletingLastPathComponent()
-        .appendingPathComponent("Autopilot", isDirectory: true))
-    private lazy var autopilotMenus = AutopilotMenus(controller: autopilot)
-    private let autopilotPanel = AutopilotPanelController()
     private var world = SceneWorld()
     private var worldSettingsError: String?
     private let sceneSettings = ScreenSceneSettingsController()
@@ -172,7 +168,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sidePanel.onAction = { [weak self] action in self?.handleProject(action) }
         sidePanel.onOpen = { [weak self] url in if self?.openURL(url) != true { NSSound.beep() } }
         sidePanel.onShowReplies = { [weak self] in self?.openReplyQueue() }
-        sidePanel.onShowAutopilot = { [weak self] in self?.openAutopilot() }
         sidePanel.onShowMain = { [weak self] in self?.openWindow() }
         sidePanel.onFullscreen = { [weak self] in self?.toggleFullScreen() }
         sidePanel.onSyncRepositories = { [weak self] in self?.projectSync.syncAll() }
@@ -263,7 +258,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if !launchDemo { projectObserver.start() }
         if !launchDemo, presentationPreferences().sidePanelVisible != false { showSidePanel() }
         // The simulator's demo launch stays offline: no remote checks.
-        if !launchDemo { devMachines.start(); autopilot.start() }
+        if !launchDemo { devMachines.start() }
         island?.onAttention = { [weak self] in
             guard let self, self.currentAction == nil, self.agentControl?.mode != .agent else { return }
             self.playAction(.wave)
@@ -311,8 +306,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         notesPanel.close()
         replyPanel.close()
         projectPanel.close()
-        autopilotPanel.close()
-        autopilot.stop()
         island?.stop()
         devMachines.stop()
         replyObserver.stop()
@@ -367,7 +360,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sidePanelMenuItems.append(sideItem)
         viewMenu.addItem(workbenchMenus.makeProjectItem())
         viewMenu.addItem(workbenchMenus.makeMachineItem())
-        viewMenu.addItem(autopilotMenus.makeItem())
         let captureItem = viewMenu.addItem(withTitle: "快速记录待办", action: #selector(openPendingNotes), keyEquivalent: "n")
         captureItem.keyEquivalentModifierMask = [.control, .option, .command]
         captureItem.target = self
@@ -638,7 +630,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sidePanelMenuItems.append(sideItem)
         menu.addItem(workbenchMenus.makeProjectItem())
         menu.addItem(workbenchMenus.makeMachineItem())
-        menu.addItem(autopilotMenus.makeItem())
         let demo = menu.addItem(withTitle: "播放 / 停止演示", action: #selector(toggleDemo), keyEquivalent: "")
         demo.target = self
         menu.addItem(withTitle: "使用 Codex 实时任务", action: #selector(useLiveTasks), keyEquivalent: "").target = self
@@ -706,8 +697,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sidePanel.focusInput(project: nil)
     }
 
-    /// Recomputes the projects from the last Claude reading, today's tasks and
-    /// the 自主工作 board, and retires tasks whose conversation has started.
+    /// Recomputes the projects from the last Claude reading and today's tasks,
+    /// and retires tasks whose conversation has started.
     private func rebuildProjects(at now: Date = Date()) {
         guard let snapshot = projectSnapshot else { return }
         let groups = snapshot.groups ?? ClaudeSidebarGroups()
@@ -718,14 +709,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             // The task stays the person's; it now follows the conversation working on it.
             for match in claimed { if let note = match.start.note { try? notesInbox?.setSession(id: note, to: match.session) } }
         }
-        syncAutopilotMarks()
-        let pilot = autopilot.board.tasks.map {
-            ProjectAutopilotTask(id: $0.id, title: $0.title, status: $0.status, statusLabel: $0.statusLabel,
-                                 project: $0.project, parentSession: $0.parentSession, summary: $0.summary, report: $0.report,
-                                 pendingConfirmation: $0.pending.first.map { ($0.id, $0.summary) })
-        }
         var next = ProjectBoard.build(groups: groups, overlay: projectOverlay, records: snapshot.records, live: snapshot.live,
-                                      replies: snapshot.replies, notes: notesInbox?.notes ?? [], autopilot: pilot, now: now)
+                                      replies: snapshot.replies, notes: notesInbox?.notes ?? [], now: now)
         // A task that clearly belongs somewhere is filed there, once.
         let filing = ProjectBoard.autoFiling(next, overlay: projectOverlay)
         if !filing.isEmpty {
@@ -733,38 +718,12 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             projectOverlay.autoFiled = (projectOverlay.autoFiled ?? []) + filing.map(\.0)
             try? projectOverlay.save(to: projectOverlayURL)
             next = ProjectBoard.build(groups: groups, overlay: projectOverlay, records: snapshot.records, live: snapshot.live,
-                                      replies: snapshot.replies, notes: notesInbox?.notes ?? [], autopilot: pilot, now: now)
+                                      replies: snapshot.replies, notes: notesInbox?.notes ?? [], now: now)
         }
         sidePanel.update(projects: next)
-        offerTodosToAutopilot(next)
         guard next != projects || !claimed.isEmpty else { return }
         projects = next
         update()
-    }
-
-    /// A task carries the 自主工作 mark exactly while an open task on its board
-    /// stands for it: set when the board takes it, cleared when that task is
-    /// accepted, removed or given back.
-    private func syncAutopilotMarks() {
-        guard let inbox = notesInbox else { return }
-        let change = AutopilotIntake.markers(notes: inbox.notes.map { ($0.id, $0.session) }, board: autopilot.board)
-        for id in change.mark { try? inbox.setSession(id: id, to: AutopilotIntake.marker) }
-        for id in change.clear { try? inbox.setSession(id: id, to: nil) }
-    }
-
-    /// With 自动接手待办 on, the tasks filed under a project whose folder is a
-    /// repository go to the 自主工作 board by themselves, best first. The
-    /// controller only acts when there is room and something it has not seen.
-    private func offerTodosToAutopilot(_ projects: [Project]) {
-        guard autopilot.board.enabled, autopilot.board.autoIntake, let notes = notesInbox?.notes, !notes.isEmpty else { return }
-        let starting = Set(projectOverlay.starts.compactMap(\.note))
-        let filed = Dictionary(projects.filter { !$0.isUnfiled }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let todos = PendingNote.ranked(notes).compactMap { note -> AutopilotIntake.Todo? in
-            guard let id = note.project, let project = filed[id], !starting.contains(note.id) else { return nil }
-            return AutopilotIntake.Todo(id: note.id, text: note.text, priority: note.priorityLevel, project: id,
-                                        folder: project.folder, parentSession: project.coordinator?.id, session: note.session)
-        }
-        autopilot.intake(todos, checkouts: projectSync.repositories.flatMap(\.checkouts).map(\.path))
     }
 
     private func handleProject(_ action: ProjectAction) {
@@ -772,11 +731,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         do {
             switch action {
             case .open(let url):
-                // A 自主工作 report is a Markdown file: read it in a viewer, not whatever IDE owns .md.
-                if url.isFileURL, url.pathExtension.lowercased() == "md", presentsWindows,
-                   let viewer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
-                    NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: NSWorkspace.OpenConfiguration())
-                } else if !openURL(url) { NSSound.beep() }
+                if !openURL(url) { NSSound.beep() }
             case .start(let noteID, let projectID):
                 guard let target = project(projectID), let note = notesInbox?.notes.first(where: { $0.id == noteID }),
                       let link = ProjectBoard.startLink(task: note.text, project: target) else { NSSound.beep(); return }
@@ -819,35 +774,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                         sidePanel.say("已加到「\(project(filed)?.name ?? "")」，不对可以点「归到…」改。")
                     }
                 }
-            case .pilot(let taskID, let action):
-                guard let task = autopilot.board.tasks.first(where: { $0.id == taskID }) else { return }
-                autopilot.act(action, on: task)
-            case .pilotDecide(let taskID, let confirmationID, let approve):
-                guard let task = autopilot.board.tasks.first(where: { $0.id == taskID }),
-                      let confirmation = task.confirmations.first(where: { $0.id == confirmationID }) else { return }
-                autopilot.decide(confirmation, of: task, approve: approve)
-            case .pilotBoard:
-                openAutopilot()
             case .syncSidebar(let projectID):
                 guard let target = project(projectID),
                       let link = ProjectBoard.sidebarSyncLink(for: target, sessions: target.unsynced) else { return }
                 _ = openURL(link)
                 sidePanel.say("Claude 里打开了一个同步会话，按发送后侧边栏会跟上，几秒内这里的提示会消失。")
-            case .delegate(let noteID, let projectID):
-                guard let target = project(projectID), let note = notesInbox?.notes.first(where: { $0.id == noteID }) else { return }
-                let repositories = projectSync.repositories.flatMap(\.checkouts).map(\.path)
-                guard let folder = target.folder, let repository = repositories.first(where: { $0 == folder || $0.hasPrefix(folder + "/") })
-                        ?? (FileManager.default.fileExists(atPath: folder + "/.git") ? folder : nil) else {
-                    sidePanel.say("这个方向的工作目录不是 git 仓库，没法自动交给自主工作；请在「自主工作」面板里选仓库添加。", error: true)
-                    openAutopilot(); return
-                }
-                let lines = note.text.split(separator: "\n", maxSplits: 1).map(String.init)
-                autopilot.addTask(title: String((lines.first ?? note.text).prefix(120)), repository: repository,
-                                  detail: lines.count > 1 ? lines[1] : "", project: projectID, parentSession: target.coordinator?.id,
-                                  sourceNote: noteID)
-                // Your task stays on the list, marked as handed over.
-                try notesInbox?.setSession(id: noteID, to: "autopilot")
-                sidePanel.say("已交给自主工作（仓库 \(URL(fileURLWithPath: repository).lastPathComponent)），挂在「\(target.name)」下面。")
             }
         } catch {
             sidePanel.say(error.localizedDescription, error: true)
@@ -912,37 +843,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         workbenchMenus.onShowProjects = { [weak self] in self?.openProjects() }
         workbenchMenus.onEditMachines = { [weak self] in self?.editMachines() }
-        autopilot.onChange = { [weak self] in self?.refreshAutopilot() }
-        autopilotMenus.onShowBoard = { [weak self] in self?.openAutopilot() }
-        autopilotMenus.onOpenReports = { [weak self] in
-            guard let self else { return }
-            try? FileManager.default.createDirectory(at: self.autopilot.reportsURL, withIntermediateDirectories: true)
-            NSWorkspace.shared.open(self.autopilot.reportsURL)
-        }
-        autopilotPanel.repositories = { [weak self] in
-            self?.projectSync.repositories.flatMap(\.checkouts).map(\.path) ?? []
-        }
-        autopilotPanel.onToggle = { [weak self] in self?.autopilot.setEnabled($0) }
-        autopilotPanel.onThreshold = { [weak self] in self?.autopilot.setThreshold($0) }
-        autopilotPanel.onAutoIntake = { [weak self] in self?.autopilot.setAutoIntake($0) }
-        autopilotPanel.onAdd = { [weak self] in self?.autopilot.addTask(title: $0, repository: $1, detail: $2) }
-        autopilotPanel.onAction = { [weak self] in self?.autopilot.act($0, on: $1) }
-        autopilotPanel.onNote = { [weak self] in self?.autopilot.note($0, on: $1) }
-        autopilotPanel.onDecide = { [weak self] in self?.autopilot.decide($0, of: $1, approve: $2) }
-        autopilotPanel.onOpen = { NSWorkspace.shared.open($0) }
-    }
-
-    private func refreshAutopilot() {
-        autopilotMenus.refresh()
-        autopilotPanel.update(board: autopilot.board, message: autopilot.message)
-        rebuildProjects()
-    }
-
-    @objc private func openAutopilot() {
-        projectSync.refresh(maximumAge: 300)
-        autopilot.refresh()
-        refreshAutopilot()
-        if presentsWindows { autopilotPanel.show() } else { presented.append("autopilot") }
     }
 
     /// The character waves when a conversation newly starts waiting for an
@@ -1031,9 +931,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             SideMoreItem(id: "lark", title: "飞书待办监听", subtitle: "开关、判断模型、每日上限", symbol: "paperplane.fill",
                          menu: sideMenu("lark") { companionMenus.makeLarkItem() }),
             SideMoreItem(id: "sleep", title: "电脑休眠", subtitle: "插电保持唤醒、用电池闲置后睡眠", symbol: "moon.fill",
-                         menu: sideMenu("sleep") { companionMenus.makeSleepItem() }),
-            SideMoreItem(id: "autopilot", title: "自主工作", subtitle: autopilot.board.menuTitle, symbol: "sparkles",
-                         menu: sideMenu("autopilot") { autopilotMenus.makeItem() })
+                         menu: sideMenu("sleep") { companionMenus.makeSleepItem() })
         ]
         if let island, let menu = sideMenu("island", { island.makeMenuItem() }) {
             items.append(SideMoreItem(id: "island", title: "刘海岛", subtitle: "审批和会话浮在刘海下面", symbol: "capsule.fill", menu: menu))

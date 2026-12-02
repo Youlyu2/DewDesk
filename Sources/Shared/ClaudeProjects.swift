@@ -124,33 +124,6 @@ struct ProjectBoardOverlay: Codable, Equatable {
     }
 }
 
-/// A task on the 自主工作 board, as far as projects need to know it.
-struct ProjectAutopilotTask: Equatable {
-    var id: String
-    var title: String
-    /// queued / working / running / needs_confirmation / review / blocked / failed / paused / accepted
-    var status: String
-    var statusLabel: String
-    var project: String?
-    var parentSession: String?
-    var summary: String?
-    var report: String?
-    /// The first command still waiting for the person's yes or no.
-    var pendingConfirmation: (id: String, summary: String)? = nil
-
-    static func == (a: ProjectAutopilotTask, b: ProjectAutopilotTask) -> Bool {
-        a.id == b.id && a.title == b.title && a.status == b.status && a.statusLabel == b.statusLabel && a.project == b.project
-            && a.parentSession == b.parentSession && a.summary == b.summary && a.report == b.report
-            && a.pendingConfirmation?.id == b.pendingConfirmation?.id && a.pendingConfirmation?.summary == b.pendingConfirmation?.summary
-    }
-
-    var canPause: Bool { ["queued", "working", "running"].contains(status) }
-    var canResume: Bool { ["paused", "blocked", "failed", "review"].contains(status) }
-
-    var needsYou: Bool { ["needs_confirmation", "review", "blocked", "failed"].contains(status) }
-    var isRunning: Bool { ["working", "running"].contains(status) }
-}
-
 /// One line of a project: a conversation, or a task not yet started.
 struct ProjectEntry: Equatable {
     enum Status: Equatable {
@@ -158,8 +131,6 @@ struct ProjectEntry: Equatable {
         case waiting(ReplyItem.Kind)
         case idle
         case todo
-        /// Worked on by 自主工作; the label is the board's own status word.
-        case autopilot(needsYou: Bool, running: Bool, label: String)
     }
     var id: String
     var title: String
@@ -174,36 +145,18 @@ struct ProjectEntry: Equatable {
     var isNote: Bool { status == .todo }
     /// The person's own task behind this line, started or not. Only they remove it.
     var noteID: String? = nil
-    /// Handed to 自主工作; its progress lives on the 自主工作 board.
-    var handedToAutopilot = false
     var folder: String? = nil
     var priority: Int = PendingNote.normalPriority
     /// For entries not filed anywhere: the project they most likely belong to.
     var suggestion: String? = nil
     /// Filed in Dewdesk but not (yet) in the Claude sidebar's group.
     var onlyInDewdesk = false
-    /// For a 自主工作 task: what the person can do with it.
-    struct Pilot: Equatable {
-        var task: String
-        var status: String
-        var canPause: Bool
-        var canResume: Bool
-        var confirmation: String?
-        var confirmationText: String?
-    }
-    var pilot: Pilot? = nil
 
     var needsYou: Bool {
         if case .waiting(let kind) = status { return kind != .finished }
-        if case .autopilot(let needsYou, _, _) = status { return needsYou }
         return false
     }
-    var isRunning: Bool {
-        if status == .running { return true }
-        if case .autopilot(_, let running, _) = status { return running }
-        return false
-    }
-    var isAutopilot: Bool { if case .autopilot = status { return true }; return false }
+    var isRunning: Bool { status == .running }
 
     var statusLabel: String {
         switch status {
@@ -211,7 +164,6 @@ struct ProjectEntry: Equatable {
         case .waiting(let kind): return kind == .finished ? "做完待看" : kind == .approval ? "等你确认" : "等你回复"
         case .idle: return "空闲"
         case .todo: return "待开始"
-        case .autopilot(_, _, let label): return "自主工作 · \(label)"
         }
     }
 
@@ -221,7 +173,6 @@ struct ProjectEntry: Equatable {
         case .running: return 1
         case .todo: return 2
         case .idle: return 4
-        case .autopilot(let needsYou, let running, _): return needsYou ? 0 : running ? 1 : 2
         }
     }
 }
@@ -267,7 +218,7 @@ enum ProjectBoard {
 
     static func build(groups: ClaudeSidebarGroups, overlay: ProjectBoardOverlay, records: [ClaudeDesktopSessionRecord],
                       live: [String: ClaudeDesktopLiveState], replies: [ReplyItem], notes: [PendingNote],
-                      autopilot: [ProjectAutopilotTask] = [], now: Date = Date()) -> [Project] {
+                      now: Date = Date()) -> [Project] {
         let known = Set(groups.groups.map(\.id))
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let replyByID = Dictionary(replies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -359,29 +310,9 @@ enum ProjectBoard {
                                         detail: rest.isEmpty ? nil : String(rest.prefix(240)), status: .todo, since: note.createdAt,
                                         link: link, priority: note.priorityLevel)
                 item.noteID = note.id
-                if note.session == "autopilot" {
-                    item.handedToAutopilot = true
-                    item.detail = "已交给自主工作" + (item.detail.map { " · \($0)" } ?? "")
-                }
                 return item
             }
-            // 自主工作 tasks: filed by their own project label, or under the
-            // project of the conversation they were forked from.
-            let pilot = autopilot.filter { task in
-                guard task.status != "accepted" else { return false }
-                let filed = task.project.flatMap { known.contains($0) ? $0 : nil }
-                    ?? task.parentSession.flatMap { byID[$0] }.flatMap(project(of:)) ?? Project.unfiledID
-                return filed == id
-            }.map { task -> ProjectEntry in
-                var item = ProjectEntry(id: "autopilot-\(task.id)", title: task.title,
-                                        detail: task.pendingConfirmation.map { "要运行：\($0.summary)" } ?? task.summary,
-                                        status: .autopilot(needsYou: task.needsYou, running: task.isRunning, label: task.statusLabel),
-                                        since: now, link: task.report.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil })
-                item.pilot = .init(task: task.id, status: task.status, canPause: task.canPause, canResume: task.canResume,
-                                   confirmation: task.pendingConfirmation?.id, confirmationText: task.pendingConfirmation?.summary)
-                return item
-            }
-            let rootEntries = roots.map { ($0, entry($0)) } + (taskNotes + pilot).map { (nil as ClaudeDesktopSessionRecord?, $0) }
+            let rootEntries = roots.map { ($0, entry($0)) } + taskNotes.map { (nil as ClaudeDesktopSessionRecord?, $0) }
             for (record, item) in rootEntries.sorted(by: { order($0.1, $1.1) }) {
                 if let record { add(record, depth: 0) } else { flat.append(item) }
             }

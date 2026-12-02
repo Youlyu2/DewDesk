@@ -19,6 +19,32 @@ struct SceneViewTests {
         expect(!window.isVisible, "regression host never displays or activates a window")
         expect(!view.isAnimating, "offscreen attached view does not start a continuous timer")
 
+        // Scene views draw their own bitmap, never AppKit's Retina path (which
+        // keeps ~136 MB of sprite textures on the GPU). The desktop wallpaper
+        // fixes it at 1x whatever the screen, enlarged without smoothing.
+        let wallpaper = WorkplaceSceneView(frame: bounds)
+        let wallpaperWindow = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        wallpaperWindow.isReleasedWhenClosed = false
+        defer { wallpaperWindow.close() }
+        wallpaperWindow.contentView = wallpaper
+        expect(wallpaper.wantsUpdateLayer, "scene views draw their own frame")
+        wallpaper.updateLayer()
+        let screenScale = wallpaperWindow.backingScaleFactor
+        expect(wallpaper.framePixelSize == CGSize(width: 1672 * screenScale, height: 941 * screenScale),
+               "by default the frame follows the screen's scale (\(String(describing: wallpaper.framePixelSize)))")
+        wallpaper.fixedContentsScale = 1
+        wallpaper.updateLayer()
+        expect(wallpaper.framePixelSize == CGSize(width: 1672, height: 941), "fixed 1x frame is 1 pixel per point (\(String(describing: wallpaper.framePixelSize)))")
+        expect(screenScale == 1 || wallpaper.layer?.magnificationFilter == .nearest, "a 1x frame on a Retina screen enlarges without smoothing")
+        if let contents = wallpaper.layer?.contents {
+            let image = contents as! CGImage
+            let data = image.dataProvider!.data! as Data
+            let opaque = stride(from: 3, to: data.count, by: 4 * 997).filter { data[$0] == 255 }.count
+            expect(opaque > (data.count / (4 * 997)) * 9 / 10, "the frame contains the drawn scene, not an empty layer")
+        } else {
+            expect(false, "the frame reaches the layer")
+        }
+
         view.snapshot = .empty()
         _ = capture(view)
         view.needsDisplay = false
