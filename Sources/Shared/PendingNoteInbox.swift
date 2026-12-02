@@ -55,11 +55,12 @@ final class PendingNoteInbox {
         }
     }
 
-    func add(_ raw: String, at date: Date = Date()) throws {
+    func add(_ raw: String, project: String? = nil, at date: Date = Date()) throws {
         try ensureWritable()
         let text = try PendingNote.normalizedText(raw)
         var next = notes
-        let note = PendingNote(text: text, createdAt: date, slot: availableSlot(in: next))
+        var note = PendingNote(text: text, createdAt: date, slot: availableSlot(in: next))
+        note.project = project.flatMap { PendingNote.isProjectID($0) ? $0 : nil }
         next.append(note)
         try store.write(next)
         lastSeenStamp = currentStamp()
@@ -83,6 +84,33 @@ final class PendingNoteInbox {
         var next = notes
         let clamped = min(PendingNote.highPriority, max(PendingNote.lowPriority, level))
         next[index].priority = clamped == PendingNote.normalPriority ? nil : clamped
+        guard next != notes else { return }
+        try store.write(next)
+        lastSeenStamp = currentStamp()
+        notes = next
+    }
+
+    /// Ties a task to the conversation (or 自主工作) now working on it. The
+    /// task stays on the list; only the person removes it.
+    func setSession(id: String, to session: String?) throws {
+        try ensureWritable()
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        if let session, !PendingNote.isLinkedSession(session) { throw PendingNoteError.invalidIdentifier }
+        var next = notes
+        next[index].session = session
+        guard next != notes else { return }
+        try store.write(next)
+        lastSeenStamp = currentStamp()
+        notes = next
+    }
+
+    /// Files a task under a project, or takes it out of every project (nil).
+    func setProject(id: String, to project: String?) throws {
+        try ensureWritable()
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        if let project, !PendingNote.isProjectID(project) { throw PendingNoteError.invalidIdentifier }
+        var next = notes
+        next[index].project = project
         guard next != notes else { return }
         try store.write(next)
         lastSeenStamp = currentStamp()

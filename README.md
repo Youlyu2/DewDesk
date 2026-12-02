@@ -171,6 +171,8 @@ open "$HOME/Applications/Dewdesk.app"
 ./scripts/test-claude-replies.sh
 ./scripts/test-reply-queue-panel.sh
 ./scripts/test-project-sync.sh
+./scripts/test-project-board.sh
+./scripts/test-side-panel.sh
 ./scripts/test-workbench.sh
 ./scripts/test-app-interaction.sh
 ./scripts/diagnose-reply-flow.sh

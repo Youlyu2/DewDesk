@@ -200,10 +200,10 @@ enum WorkbenchTests {
         menus.onEditMachines = { edited += 1 }
         let projectItem = menus.makeProjectItem(), machineItem = menus.makeMachineItem()
         menus.refresh()
-        expect(projectItem.title == "项目" && machineItem.title == "开发机（1 台没有会话）", "titles carry what needs attention")
-        expect(WorkbenchMenus.projectTitle(behind: 3) == "项目（3 个落后）" && WorkbenchMenus.machineTitle(attention: nil) == "开发机", "and nothing when all is well")
+        expect(projectItem.title == "仓库" && machineItem.title == "开发机（1 台没有会话）", "titles carry what needs attention")
+        expect(WorkbenchMenus.projectTitle(behind: 3) == "仓库（3 个落后）" && WorkbenchMenus.machineTitle(attention: nil) == "开发机", "and nothing when all is well")
         var titles = projectItem.submenu!.items.map { $0.isSeparatorItem ? "—" : $0.title }
-        expect(titles == ["还没有看过项目", "—", "同步全部（只拉取，不动文件）", "—", "打开项目清单…"], "the project menu before any scan: \(titles)")
+        expect(titles == ["还没有看过项目", "—", "同步全部（只拉取，不动文件）", "—", "打开仓库清单…"], "the project menu before any scan: \(titles)")
         projectItem.submenu!.performActionForItem(at: 4)
         expect(shown == 1, "the last item opens the panel")
         titles = machineItem.submenu!.items.map { $0.isSeparatorItem ? "—" : $0.title }

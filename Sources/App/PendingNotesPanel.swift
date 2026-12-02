@@ -27,7 +27,7 @@ private final class PendingNotesRows: NSStackView {
 private final class PendingNotesRoot: NSView {
     override var isOpaque: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1).setFill()
+        NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1).setFill()
         bounds.fill()
     }
 }
@@ -93,10 +93,10 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
     private var actionIsError = false
     private var actionToken = UUID()
 
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let muted = NSColor(srgbRed: 0.43, green: 0.47, blue: 0.43, alpha: 1)
-    private static let green = NSColor(srgbRed: 0.24, green: 0.44, blue: 0.33, alpha: 1)
-    private static let red = NSColor(srgbRed: 0.65, green: 0.24, blue: 0.17, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let muted = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
+    private static let green = NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
+    private static let red = NSColor(srgbRed: 0.969, green: 0.298, blue: 0.192, alpha: 1)
 
     init(copyText: @escaping CopyText = PendingNotesPanelController.writeClipboard,
          openCodex: @escaping OpenCodex = PendingNotesPanelController.launchCodex,
@@ -111,7 +111,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         window.contentMinSize = NSSize(width: 1000, height: 720)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.delegate = self
         window.center()
         buildInterface(in: window)
@@ -280,7 +280,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         input.isAutomaticDashSubstitutionEnabled = false
         input.isAutomaticTextReplacementEnabled = false
         input.font = .systemFont(ofSize: 14); input.textColor = Self.ink
-        input.backgroundColor = NSColor(srgbRed: 0.995, green: 0.99, blue: 0.97, alpha: 1)
+        input.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1)
         input.textContainerInset = NSSize(width: 9, height: 9)
         input.isVerticallyResizable = true; input.isHorizontallyResizable = false
         input.autoresizingMask = [.width]
@@ -374,7 +374,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             card.orientation = .vertical; card.alignment = .leading; card.spacing = 9
             card.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
             card.wantsLayer = true
-            card.layer?.backgroundColor = NSColor(srgbRed: 0.995, green: 0.985, blue: 0.945, alpha: 1).cgColor
+            card.layer?.backgroundColor = NSColor(srgbRed: 0.961, green: 0.976, blue: 0.988, alpha: 1).cgColor
             card.layer?.cornerRadius = 8
             card.translatesAutoresizingMaskIntoConstraints = false
             let urgent = note.priorityLevel == PendingNote.highPriority

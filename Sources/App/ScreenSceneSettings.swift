@@ -12,7 +12,7 @@ private final class ScreenSceneRows: NSStackView {
 private final class ScreenSceneSettingsRoot: NSView {
     override var isOpaque: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1).setFill()
+        NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1).setFill()
         bounds.fill()
     }
 }
@@ -79,8 +79,8 @@ final class ScreenSceneSettingsController: NSObject {
     }()
     private var lastPreviewWeather: WorldWeather?
     private var lastPreviewMinute: Int?
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let secondary = NSColor(srgbRed: 0.45, green: 0.49, blue: 0.45, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let secondary = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
 
     override init() {
         super.init()
@@ -178,7 +178,7 @@ final class ScreenSceneSettingsController: NSObject {
         window.title = "屏幕场景"
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.center()
         let root = ScreenSceneSettingsRoot()
         root.wantsLayer = true
@@ -319,7 +319,7 @@ final class ScreenSceneSettingsController: NSObject {
         weatherStatus = pendingStatus
         let saveError = NSTextField(wrappingLabelWithString: "")
         saveError.font = .systemFont(ofSize: 11)
-        saveError.textColor = NSColor(srgbRed: 0.62, green: 0.25, blue: 0.18, alpha: 1)
+        saveError.textColor = NSColor(srgbRed: 0.969, green: 0.298, blue: 0.192, alpha: 1)
         saveError.maximumNumberOfLines = 2
         saveError.isHidden = true
         saveError.setAccessibilityLabel("设置保存失败")

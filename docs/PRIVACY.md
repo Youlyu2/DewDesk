@@ -32,6 +32,10 @@ hook 事件输入可能包含工具结果或最终回复，但这些正文不持
 
 「开发机」按 `machines.json` 里的列表，用系统的 `ssh`（`BatchMode`，不提示密码）连上每台机器执行一段只读脚本。`claude auth status` 的输出里有账号邮箱，应用只取「是否登录」和「登录何时过期」两项，其余丢弃；检查结果只留在内存里，不写入磁盘。只有你为某台机器打开「没有会话时自动拉起一个」之后，应用才会在那台机器上启动进程。
 
+## 项目读取什么
+
+「项目」只读地读取 Claude 桌面版配置文件 `~/Library/Application Support/Claude/claude_desktop_config.json` 里的侧边栏分组名和「哪个会话在哪个分组」，以及上面「待回复清单」读取的那些会话记录字段，加上每个会话从哪个会话 fork 而来、何时创建。飞书待办监听服务也读取同一份分组名单，用来给新待办归方向。两者都不写 Claude 的文件。
+
 ## 本机保存什么
 
 数据位于当前用户的 `~/Library/Application Support/VirtualWorkplace/`：
@@ -47,6 +51,7 @@ hook 事件输入可能包含工具结果或最终回复，但这些正文不持
 | `ClaudeCode/sessions/` | 本机 Claude Code 的有界逐会话状态，最多128条、每条64KiB |
 | `ClaudeCode/backups/` | 接入或移除前的 Claude 设置原始备份，仅留在本机 |
 | `reply-dismissed.json` | 你在待回复清单里忽略的会话标识和对应的那一轮，最多512条 |
+| `project-board.json` | 你选的统筹会话、在 Dewdesk 里归档的会话、刚从项目里开始的任务，以及哪些待办被自动归过方向 |
 | `machines.json` | 你添加的开发机名称、SSH 目标和「自动拉起」开关，最多12台 |
 | `projects.json` | 可选，手写的项目根目录列表 |
 | `Backups/` | 更新应用或屏保前保留的旧安装包 |

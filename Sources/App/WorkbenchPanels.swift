@@ -37,20 +37,20 @@ final class ProjectSyncPanelController: NSWindowController {
     private var rendered: [ProjectRepository]?
     private var renderedBusy: Bool?
 
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let muted = NSColor(srgbRed: 0.43, green: 0.47, blue: 0.43, alpha: 1)
-    private static let blue = NSColor(srgbRed: 0.20, green: 0.40, blue: 0.65, alpha: 1)
-    private static let red = NSColor(srgbRed: 0.65, green: 0.24, blue: 0.17, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let muted = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
+    private static let blue = NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
+    private static let red = NSColor(srgbRed: 0.969, green: 0.298, blue: 0.192, alpha: 1)
 
     init() {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "项目"
+        window.title = "仓库"
         window.contentMinSize = NSSize(width: 560, height: 360)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.center()
         buildInterface(in: window)
     }
@@ -185,7 +185,7 @@ final class ProjectSyncPanelController: NSWindowController {
         scroll.borderType = .noBorder
         scroll.documentView = rows
         let footnote = NSTextField(wrappingLabelWithString:
-            "项目来自最近 30 天 Claude 会话工作的文件夹。「同步全部」只拉取，不动你的文件；「快进」只对没有本地提交、没有未提交改动的分支生效，其余情况留给你自己处理。")
+            "仓库来自最近 30 天 Claude 会话工作的文件夹。「同步全部」只拉取，不动你的文件；「快进」只对没有本地提交、没有未提交改动的分支生效，其余情况留给你自己处理。")
         footnote.font = .systemFont(ofSize: 11)
         footnote.textColor = Self.muted
         for view in [top, status, scroll, footnote] as [NSView] {
@@ -230,10 +230,10 @@ final class WorkbenchMenus: NSObject, NSMenuDelegate {
         self.machines = machines
     }
 
-    static func projectTitle(behind: Int) -> String { behind > 0 ? "项目（\(behind) 个落后）" : "项目" }
+    static func projectTitle(behind: Int) -> String { behind > 0 ? "仓库（\(behind) 个落后）" : "仓库" }
     static func machineTitle(attention: String?) -> String { attention.map { "开发机（\($0)）" } ?? "开发机" }
 
-    func makeProjectItem() -> NSMenuItem { make("项目", into: &projectRoots) }
+    func makeProjectItem() -> NSMenuItem { make("仓库", into: &projectRoots) }
     func makeMachineItem() -> NSMenuItem { make("开发机", into: &machineRoots) }
 
     private func make(_ title: String, into roots: inout [NSMenuItem]) -> NSMenuItem {
@@ -295,7 +295,7 @@ final class WorkbenchMenus: NSObject, NSMenuDelegate {
         }
         if attention.count > Self.maximumProjectRows { info("还有 \(attention.count - Self.maximumProjectRows) 个，见清单", in: menu) }
         menu.addItem(.separator())
-        let panel = menu.addItem(withTitle: "打开项目清单…", action: #selector(showProjects), keyEquivalent: "4")
+        let panel = menu.addItem(withTitle: "打开仓库清单…", action: #selector(showProjects), keyEquivalent: "4")
         panel.target = self
     }
 

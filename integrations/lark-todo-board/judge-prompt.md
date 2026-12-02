@@ -66,6 +66,10 @@ S board priority --id <访客 id> --level <p0|p1|p2> --reason "<一句话原因>
 
 没有新证据时不要改已有访客的优先级：用户可能在 App 里手动调过。更新文字（`board add` 同一个 `--id`）时不带 `--priority`，原级别会保留。和销账一样，只能改 `lark-` 开头的访客。
 
+## 归到项目
+
+`S board list` 的 `projects` 是用户的项目（大方向），每条访客的 `project` 是它现在所属的项目。新建待办时，如果它明显属于其中某个方向，加 `--project "<项目名>"`（必须和列表里的名字完全一致）；拿不准就不加，用户会自己归。已有访客没有新证据时不要改项目。
+
 ## 销账（`board done`）
 
 对照 `board list` 里 `origin: lark` 的访客，按同一会话（`meta.chat_id`）、同一个人、同一件事匹配：

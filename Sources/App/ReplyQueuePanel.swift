@@ -24,8 +24,8 @@ private final class ReplyQueueCard: NSView {
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
-        NSColor(srgbRed: 0.99, green: 0.98, blue: 0.96, alpha: 1).setFill(); path.fill()
-        NSColor(srgbRed: 0.86, green: 0.87, blue: 0.82, alpha: 1).setStroke(); path.stroke()
+        NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1).setFill(); path.fill()
+        NSColor(srgbRed: 0.867, green: 0.910, blue: 0.949, alpha: 1).setStroke(); path.stroke()
     }
 }
 
@@ -48,13 +48,13 @@ final class ReplyQueuePanelController: NSWindowController {
     private var hasRendered = false
     private var waitingLabels: [String: (NSTextField, ReplyItem)] = [:]
 
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let muted = NSColor(srgbRed: 0.43, green: 0.47, blue: 0.43, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let muted = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
     private static func color(for kind: ReplyItem.Kind) -> NSColor {
         switch kind {
         case .approval: return NSColor(srgbRed: 0.70, green: 0.23, blue: 0.18, alpha: 1)
-        case .blocked: return NSColor(srgbRed: 0.20, green: 0.40, blue: 0.65, alpha: 1)
-        case .question: return NSColor(srgbRed: 0.24, green: 0.44, blue: 0.33, alpha: 1)
+        case .blocked: return NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
+        case .question: return NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
         case .finished: return muted
         }
     }
@@ -67,7 +67,7 @@ final class ReplyQueuePanelController: NSWindowController {
         window.contentMinSize = NSSize(width: 520, height: 360)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.center()
         buildInterface(in: window)
     }

@@ -26,6 +26,11 @@ struct ClaudeDesktopSessionRecord: Equatable {
     /// The folder the conversation works in, and when it last did anything.
     var folder: String? = nil
     var active: Date? = nil
+    var created: Date? = nil
+    /// The conversation this one was forked or spawned from, if any.
+    var parent: String? = nil
+    /// Runs of a scheduled task belong to the task, not to a project.
+    var scheduled = false
 
     static func parse(_ data: Data) -> ClaudeDesktopSessionRecord? {
         guard let row = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -44,6 +49,11 @@ struct ClaudeDesktopSessionRecord: Equatable {
         }
         record.edge = date("lastTurnEdgeAt") ?? date("lastActivityAt")
         record.active = date("lastActivityAt") ?? record.edge
+        record.created = date("createdAt")
+        let spawned = (row["spawnedFrom"] as? [String: Any])?["sessionId"] as? String
+        record.parent = [spawned, row["forkedFromSessionId"] as? String].compactMap { $0 }
+            .first { ReplyItem.isSessionID($0) && $0 != id }
+        record.scheduled = row["scheduledTaskId"] is String
         if let folder = row["cwd"] as? String, folder.hasPrefix("/"), folder.utf8.count <= 1024 { record.folder = folder }
         record.focused = date("lastFocusedAt")
         // A summary or a question left over from an earlier turn says nothing
@@ -149,6 +159,17 @@ final class ClaudeReplyScanner {
         cache = next
         let live = liveStates()
         return ReplyItem.ranked(records.values.compactMap { Self.item(for: $0, live: live[$0.id], now: now) })
+    }
+
+    /// Every readable session file as of the last scan (scans when asked first).
+    func records(at now: Date = Date()) -> [ClaudeDesktopSessionRecord] {
+        _ = scan(at: now)
+        var latest: [String: ClaudeDesktopSessionRecord] = [:]
+        for record in cache.values.compactMap(\.record) {
+            if let other = latest[record.id], (other.active ?? .distantPast) >= (record.active ?? .distantPast) { continue }
+            latest[record.id] = record
+        }
+        return Array(latest.values)
     }
 
     /// The folders recent, unarchived conversations work in, busiest first.

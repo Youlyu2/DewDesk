@@ -32,6 +32,23 @@ struct PendingNote: Codable, Equatable, Identifiable {
     /// Messages in the note's Lark conversation over the last day, kept current
     /// by the watcher service. Hand-written notes have none.
     var heat: Int? = nil
+    /// The project (a Claude desktop sidebar group id, `cg-…`) this task
+    /// belongs to. Absent until it is filed, by hand or by the Lark judge.
+    var project: String? = nil
+    /// Where the work on this task happens once started: a Claude desktop
+    /// conversation (`local_…`), or `autopilot` when handed to 自主工作. The
+    /// task itself stays until the person marks it done.
+    var session: String? = nil
+
+    static func isLinkedSession(_ value: String) -> Bool {
+        value == "autopilot" || ReplyItem.isSessionID(value)
+    }
+
+    static func isProjectID(_ value: String) -> Bool {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        return value.hasPrefix("cg-") && (4...80).contains(value.utf8.count)
+            && value.unicodeScalars.allSatisfy { $0.isASCII && allowed.contains($0) }
+    }
 
     /// Number of hand-drawn visitor looks. Notes themselves are unlimited:
     /// seats beyond the first eight join a crowd and reuse these looks.
@@ -59,6 +76,8 @@ struct PendingNote: Codable, Equatable, Identifiable {
             _ = try normalizedText(note.text)
             guard note.createdAt.timeIntervalSince1970.isFinite,
                   note.createdAt.timeIntervalSince1970 >= 0 else { throw PendingNoteError.invalidDate }
+            if let project = note.project, !isProjectID(project) { throw PendingNoteError.invalidIdentifier }
+            if let session = note.session, !isLinkedSession(session) { throw PendingNoteError.invalidIdentifier }
             if let slot = note.slot {
                 guard slot >= 0, slot <= 1_000_000 else { throw PendingNoteError.invalidSlot }
                 guard slots.insert(slot).inserted else { throw PendingNoteError.duplicateSlot }

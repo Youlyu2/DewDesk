@@ -573,16 +573,52 @@ def record(state: dict, action: str, nid: str, text: str, reason: str = "") -> N
 def cmd_list(a) -> int:
     with locked():
         notes, state = read_notes(), load_state()
-    out = {"board": []}
+    projects = read_projects()
+    names = {p["id"]: p["name"] for p in projects}
+    out = {"projects": [p["name"] for p in projects], "board": []}
     for n in sorted(notes, key=lambda n: n["createdAt"]):
         out["board"].append({
             "id": n["id"], "origin": "lark" if n["id"].startswith(ID_PREFIX) else "manual",
             "since": iso(from_apple(n["createdAt"])), "text": n["text"],
             "priority": {2: "p0", 0: "p2"}.get(n.get("priority"), "p1"), "heat": int(n.get("heat") or 0),
+            "project": names.get(n.get("project")),
             **({"meta": state["meta"][n["id"]]} if n["id"] in state["meta"] else {}),
         })
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
+
+
+CLAUDE_CONFIG = Path(os.environ.get("DEWDESK_CLAUDE_CONFIG",
+                                    Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"))
+
+
+def read_projects() -> list[dict]:
+    """The Claude desktop sidebar's groups, which are the person's projects. Read-only."""
+    try:
+        if CLAUDE_CONFIG.stat().st_size > 8 * 1024 * 1024:
+            return []
+        scopes = json.loads(CLAUDE_CONFIG.read_text())["preferences"]["epitaxyPrefs"]["dframe-group-scopes"]
+    except Exception:
+        return []
+    out, seen = [], set()
+    for key in sorted(scopes):
+        for g in (scopes[key] or {}).get("groups") or []:
+            gid, name = g.get("id"), g.get("name")
+            if isinstance(gid, str) and re.fullmatch(r"cg-[A-Za-z0-9_-]{1,77}", gid) and isinstance(name, str) \
+                    and g.get("mode", "code") == "code" and gid not in seen:
+                seen.add(gid)
+                out.append({"id": gid, "name": name.strip()[:80]})
+    return out
+
+
+def resolve_project(value: str | None) -> str | None:
+    """A group id or an exact group name -> group id; anything else -> None."""
+    if not value:
+        return None
+    for p in read_projects():
+        if value in (p["id"], p["name"]):
+            return p["id"]
+    return None
 
 
 def cmd_add(a) -> int:
@@ -617,6 +653,9 @@ def cmd_add(a) -> int:
             result = "added"
         if a.priority:               # an update without --priority keeps the current level
             set_priority(existing, a.priority)
+        project = resolve_project(a.project)
+        if project:                  # an update without --project keeps the current one
+            existing["project"] = project
         promote(notes, state)
         apply_heat(notes, state)
         write_notes(notes)
@@ -1174,6 +1213,7 @@ def main() -> int:
     ad.add_argument("--also", action="append", help="extra related message_id (repeatable)")
     ad.add_argument("--priority", type=priority_level, choices=list(PRIORITIES),
                     help="default p1; omit on updates to keep the level")
+    ad.add_argument("--project", help="project (Claude sidebar group) name from `board list`; unknown names are ignored")
     ad.set_defaults(fn=cmd_add)
     pr = bs.add_parser("priority", help="change a lark todo's priority (manual notes are never touched)")
     pr.add_argument("--id", required=True)

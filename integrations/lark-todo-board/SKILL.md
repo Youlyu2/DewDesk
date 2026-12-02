@@ -35,6 +35,7 @@ description: 常驻监视我的飞书（Lark）聊天，把别人交给我的事
 | 开通文档评论监听 | 见下面「文档评论」 |
 | 换轮询间隔 | `$S service install --interval <秒>`（重装即生效） |
 | 手动加 / 销一条飞书待办 | `$S board add …` / `$S board done …`，格式见 `judge-prompt.md` |
+| 把飞书待办归到某个项目（Claude 侧边栏分组） | `$S board add --id <id> --text … --project "<项目名>"`；手写的在 Dewdesk「项目」面板里点「归到…」 |
 | 调某条飞书待办的优先级 | `$S board priority --id <id> --level <p0\|p1\|p2>`；手写便签在 App 的待办面板里点「优先级」按钮 |
 
 `service status` 的看法：`running: true` 且 `status.last_poll` 是几分钟内的时间，就是正常。`last_poll_error` 里有 auth / token / scope 字样时，告诉用户运行 `lark-cli auth login` 重新授权。`last_judge.ok` 为 false 时看 `judge.log`：常见原因是 `claude` 未登录（让用户在终端跑一次 `claude` 登录）。`recent_actions` 是最近的画板操作。
