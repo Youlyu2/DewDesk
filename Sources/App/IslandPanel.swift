@@ -312,63 +312,98 @@ struct IslandMascot: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: mood == .idle ? 0.6 : 0.2)) { context in
             let tick = Int(context.date.timeIntervalSinceReferenceDate * (mood == .idle ? 1.6 : 5))
-            Canvas { canvas, size in
-                let unit = min(size.width / 12, size.height / 12)
-                let originX = (size.width - unit * 12) / 2
-                let originY = (size.height - unit * 12) / 2 + unit * 2
-                func px(_ x: Int, _ y: Int, _ color: Color) {
-                    canvas.fill(Path(CGRect(x: originX + CGFloat(x) * unit, y: originY + CGFloat(y) * unit, width: unit + 0.3, height: unit + 0.3)),
-                                with: .color(color))
-                }
-                let hair = Color(red: 0.24, green: 0.16, blue: 0.12)
-                let skin = Color(red: 1.0, green: 0.82, blue: 0.66)
-                let ink = Color(white: 0.08)
-                let bob = mood == .working && tick % 2 == 0 ? 1 : 0
-                for (y, row) in Self.face.enumerated() {
-                    for (x, cell) in row.enumerated() {
-                        let lift = y < 6 ? bob : 0
-                        switch cell {
-                        case "H": px(x, y + lift, hair)
-                        case "S": px(x, y + lift, skin)
-                        case "C": px(x, y, tint)
-                        default: break
-                        }
-                    }
-                }
-                // Eyes and mouth by mood.
-                let eyeY = 3 + bob
-                switch mood {
-                case .working:
-                    px(4, eyeY + 1, ink); px(7, eyeY + 1, ink)          // looking down at the keys
-                case .attention:
-                    px(4, eyeY, ink); px(7, eyeY, ink); px(5, eyeY + 2, ink); px(6, eyeY + 2, ink)
-                case .done:
-                    px(3, eyeY, ink); px(4, eyeY - 1, ink); px(5, eyeY, ink)   // ^ ^
-                    px(6, eyeY, ink); px(7, eyeY - 1, ink); px(8, eyeY, ink)
-                    px(5, eyeY + 2, Color(red: 0.85, green: 0.4, blue: 0.4)); px(6, eyeY + 2, Color(red: 0.85, green: 0.4, blue: 0.4))
-                case .idle:
-                    px(4, eyeY + 1, ink); px(5, eyeY + 1, ink); px(6, eyeY + 1, ink); px(7, eyeY + 1, ink)
-                case .failed:
-                    px(4, eyeY, ink); px(7, eyeY, ink); px(5, eyeY + 2, ink); px(6, eyeY + 2, ink); px(4, eyeY + 2, ink); px(7, eyeY + 2, ink)
-                }
-                switch mood {
-                case .working:
-                    // Hands tapping on a laptop.
-                    let laptop = Color(white: 0.6)
-                    for x in 2...9 { px(x, 9, laptop) }
-                    px(tick % 2 == 0 ? 3 : 4, 8, skin); px(tick % 2 == 0 ? 8 : 7, 8, skin)
-                case .attention:
-                    if tick % 4 < 3 { px(11, -2, IslandStyle.orange); px(11, -1, IslandStyle.orange); px(11, 1, IslandStyle.orange) }
-                case .idle:
-                    let z = (tick % 3)
-                    px(10, -1 - z, Color(white: 0.6)); px(11, -1 - z, Color(white: 0.6))
-                case .failed:
-                    px(11, -1, IslandStyle.red); px(10, -2, IslandStyle.red); px(10, 0, IslandStyle.red); px(9, -1, IslandStyle.red)
-                case .done:
-                    break
+            if let frame = Self.frame(mood: mood, tint: tint, phase: Self.phase(mood, tick: tick)) {
+                // One bitmap pixel per art pixel, scaled up without smoothing.
+                Image(decorative: frame, scale: 1).interpolation(.none).resizable().aspectRatio(contentMode: .fit)
+            }
+        }
+    }
+
+    /// The few distinct poses each mood cycles through.
+    static func phase(_ mood: Mood, tick: Int) -> Int {
+        switch mood {
+        case .working: return tick % 2
+        case .attention: return tick % 4 < 3 ? 0 : 1
+        case .idle: return tick % 3
+        case .done, .failed: return 0
+        }
+    }
+
+    private struct FrameKey: Hashable { let mood: Mood; let tint: Color; let phase: Int }
+    /// At most 5 moods x 3 phases x 2 tints: each a 12x12 bitmap, under 1 KB.
+    /// Redrawing a vector Canvas several times a second instead kept about
+    /// 100 MB of GPU buffers alive in SwiftUI's renderer.
+    private static var frames: [FrameKey: CGImage] = [:]
+
+    static func frame(mood: Mood, tint: Color, phase: Int) -> CGImage? {
+        let key = FrameKey(mood: mood, tint: tint, phase: phase)
+        if let cached = frames[key] { return cached }
+        guard let image = render(mood: mood, tint: tint, phase: phase) else { return nil }
+        if frames.count > 64 { frames.removeAll() }
+        frames[key] = image
+        return image
+    }
+
+    private static func render(mood: Mood, tint: Color, phase: Int) -> CGImage? {
+        let side = 12
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Art rows run from -2 (above the head) to 9 (the laptop), top down.
+        func px(_ x: Int, _ y: Int, _ color: Color) {
+            let row = y + 2
+            guard (0..<side).contains(x), (0..<side).contains(row) else { return }
+            ctx.setFillColor(NSColor(color).usingColorSpace(.sRGB)?.cgColor ?? CGColor(gray: 0, alpha: 1))
+            ctx.fill(CGRect(x: x, y: side - 1 - row, width: 1, height: 1))
+        }
+        let hair = Color(red: 0.24, green: 0.16, blue: 0.12)
+        let skin = Color(red: 1.0, green: 0.82, blue: 0.66)
+        let ink = Color(white: 0.08)
+        let bob = mood == .working && phase == 0 ? 1 : 0
+        for (y, row) in face.enumerated() {
+            for (x, cell) in row.enumerated() {
+                let lift = y < 6 ? bob : 0
+                switch cell {
+                case "H": px(x, y + lift, hair)
+                case "S": px(x, y + lift, skin)
+                case "C": px(x, y, tint)
+                default: break
                 }
             }
         }
+        // Eyes and mouth by mood.
+        let eyeY = 3 + bob
+        switch mood {
+        case .working:
+            px(4, eyeY + 1, ink); px(7, eyeY + 1, ink)          // looking down at the keys
+        case .attention:
+            px(4, eyeY, ink); px(7, eyeY, ink); px(5, eyeY + 2, ink); px(6, eyeY + 2, ink)
+        case .done:
+            px(3, eyeY, ink); px(4, eyeY - 1, ink); px(5, eyeY, ink)   // ^ ^
+            px(6, eyeY, ink); px(7, eyeY - 1, ink); px(8, eyeY, ink)
+            px(5, eyeY + 2, Color(red: 0.85, green: 0.4, blue: 0.4)); px(6, eyeY + 2, Color(red: 0.85, green: 0.4, blue: 0.4))
+        case .idle:
+            px(4, eyeY + 1, ink); px(5, eyeY + 1, ink); px(6, eyeY + 1, ink); px(7, eyeY + 1, ink)
+        case .failed:
+            px(4, eyeY, ink); px(7, eyeY, ink); px(5, eyeY + 2, ink); px(6, eyeY + 2, ink); px(4, eyeY + 2, ink); px(7, eyeY + 2, ink)
+        }
+        switch mood {
+        case .working:
+            // Hands tapping on a laptop.
+            let laptop = Color(white: 0.6)
+            for x in 2...9 { px(x, 9, laptop) }
+            px(phase == 0 ? 3 : 4, 8, skin); px(phase == 0 ? 8 : 7, 8, skin)
+        case .attention:
+            if phase == 0 { px(11, -2, IslandStyle.orange); px(11, -1, IslandStyle.orange); px(11, 1, IslandStyle.orange) }
+        case .idle:
+            let z = phase
+            px(10, -1 - z, Color(white: 0.6)); px(11, -1 - z, Color(white: 0.6))
+        case .failed:
+            px(11, -1, IslandStyle.red); px(10, -2, IslandStyle.red); px(10, 0, IslandStyle.red); px(9, -1, IslandStyle.red)
+        case .done:
+            break
+        }
+        return ctx.makeImage()
     }
 
     static func mood(_ session: IslandSession, pending: Bool) -> Mood {

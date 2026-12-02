@@ -29,12 +29,12 @@ enum IslandPanelTests {
             for (k, v) in extra { json[k] = v }
             store.apply(IslandEvent(json: json)!)
         }
-        let dewdesk = home + "/Documents/virtual-workplace", vine = home + "/Documents/vine_dev"
+        let dewdesk = home + "/Documents/virtual-workplace", vine = home + "/Documents/projects"
         send("UserPromptSubmit", "a", "claude", ["cwd": dewdesk, "prompt": "给刘海岛换成 CodeIsland 的风格", "_term_bundle": "com.anthropic.claudefordesktop"])
         send("PreToolUse", "a", "claude", ["cwd": dewdesk, "tool_name": "Edit", "tool_input": ["file_path": dewdesk + "/Sources/App/IslandPanel.swift"]])
-        send("UserPromptSubmit", "b", "codex", ["cwd": vine, "prompt": "跑一遍 MLLM v3 的离线评估", "_term_bundle": "com.openai.codex"])
+        send("UserPromptSubmit", "b", "codex", ["cwd": vine, "prompt": "跑一遍新模型的离线评估", "_term_bundle": "com.openai.codex"])
         send("Stop", "b", "codex", ["cwd": vine, "stop_hook_active": false, "last_assistant_message": "离线评估完成：覆盖 3,581,795 条，AUC 0.912，比 v2 高 1.8 个点，报告已写到 eval/report.md。"])
-        send("UserPromptSubmit", "c", "claude", ["cwd": vine, "prompt": "排查 lite_model_predict 内存打满", "_term_program": "iTerm.app"])
+        send("UserPromptSubmit", "c", "claude", ["cwd": vine, "prompt": "排查推理服务内存打满", "_term_program": "iTerm.app"])
         send("Notification", "c", "claude", ["cwd": vine, "notification_type": "permission_prompt"])
         send("SessionStart", "d", "claude", ["cwd": home + "/Documents", "_term_program": "Apple_Terminal"])
         store.annotate("claude:a", branch: IslandGit.branch(at: dewdesk) ?? "")
@@ -124,6 +124,26 @@ enum IslandPanelTests {
         spin(0.3)
         expect(decisions == [.allow], "clicking 允许一次 decides allow (got \(decisions))")
         controller.hide()
+
+        // The mascot draws each pose once into a 12x12 bitmap and reuses it,
+        // instead of redrawing a vector Canvas (which held ~100 MB of GPU buffers).
+        let tint = IslandStyle.source(.codex)
+        let first = IslandMascot.frame(mood: .working, tint: tint, phase: 0)
+        let again = IslandMascot.frame(mood: .working, tint: tint, phase: 0)
+        let typing = IslandMascot.frame(mood: .working, tint: tint, phase: 1)
+        expect(first != nil && first === again, "mascot frames are cached")
+        expect(first?.width == 12 && first?.height == 12, "mascot frame is one bitmap pixel per art pixel")
+        expect(first?.dataProvider?.data as Data? != typing?.dataProvider?.data as Data?, "working poses differ")
+        if let first, let data = first.dataProvider?.data as Data? {
+            // RGBA rows, top down: art row 8 (hoodie) is bitmap row 10.
+            let offset = 10 * first.bytesPerRow + 5 * 4
+            let rgb = [data[offset], data[offset + 1], data[offset + 2]].map(Int.init)
+            expect(abs(rgb[0] - 153) <= 2 && abs(rgb[1] - 158) <= 2 && rgb[2] >= 253, "hoodie wears the agent's colour (\(rgb))")
+        } else {
+            expect(false, "hoodie pixel readable")
+        }
+        expect(IslandMascot.phase(.idle, tick: 5) == 2 && IslandMascot.phase(.attention, tick: 7) == 1
+               && IslandMascot.phase(.done, tick: 3) == 0, "each mood cycles through its own poses")
         if let folder = ProcessInfo.processInfo.environment["ISLAND_SHOWCASE"] { showcase(URL(fileURLWithPath: folder)) }
         print("IslandPanelTests passed \(checks) checks")
     }
