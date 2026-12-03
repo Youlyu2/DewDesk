@@ -44,6 +44,13 @@ struct SceneViewTests {
         } else {
             expect(false, "the frame reaches the layer")
         }
+        // The immersive view is too large to draw on the CPU at 30 fps and goes
+        // back to AppKit's own drawing; a fixed scale still takes the CPU path.
+        let immersive = WorkplaceSceneView(frame: bounds)
+        immersive.drawsWithAppKit = true
+        expect(!immersive.wantsUpdateLayer, "drawsWithAppKit hands drawing back to AppKit")
+        immersive.fixedContentsScale = 1
+        expect(immersive.wantsUpdateLayer, "a fixed scale always draws its own frame")
 
         view.snapshot = .empty()
         _ = capture(view)

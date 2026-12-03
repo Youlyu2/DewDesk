@@ -435,6 +435,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.addArrangedSubview(ActionButton("全屏", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in self?.toggleFullScreen() })
 
         scene = WorkplaceSceneView(frame: .zero)
+        // Drawn on the CPU at full resolution (no ~136 MB of GPU sprite textures);
+        // 15 fps, like the wallpaper, keeps it to ~15% CPU instead of ~29% on a 4K screen.
+        scene.maximumFramesPerSecond = 15
         scene.canOpenTask = { [weak self] task in self?.chatURL(for: task) != nil }
         scene.onOpenTask = { [weak self] task in self?.openChat(for: task) }
         scene.onOpenReplies = { [weak self] in self?.openReplyQueue() }

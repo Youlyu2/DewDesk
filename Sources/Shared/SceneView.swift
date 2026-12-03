@@ -52,6 +52,12 @@ final class WorkplaceSceneView: NSView {
         didSet { if oldValue != fixedContentsScale { frameBitmap = nil; layer?.contents = nil; needsDisplay = true } }
     }
     private var frameBitmap: CGContext?
+    /// Leave drawing to AppKit's Retina path instead, for views too large to draw
+    /// on the CPU at their frame rate (the immersive full-screen view). The GPU
+    /// then scales the artwork, but its sprite textures stay until the app quits.
+    var drawsWithAppKit = false {
+        didSet { if oldValue != drawsWithAppKit { frameBitmap = nil; layer?.contents = nil; needsDisplay = true } }
+    }
     var maximumFramesPerSecond: Int = 30 {
         didSet { if timer != nil { stopAnimating(); startAnimating() } }
     }
@@ -194,7 +200,7 @@ final class WorkplaceSceneView: NSView {
                            background:background, viewport:resolvedViewport)
     }
 
-    override var wantsUpdateLayer: Bool { true }
+    override var wantsUpdateLayer: Bool { !drawsWithAppKit || fixedContentsScale != nil }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()

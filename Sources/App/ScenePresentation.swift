@@ -70,6 +70,8 @@ final class ScenePresentationController {
         window.level = .normal
         window.backgroundColor = .black
         let scene = WorkplaceSceneView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        // Full screen at 30 fps: a 4K frame on the CPU would take ~36 ms (by pixel count), so the GPU draws it.
+        scene.drawsWithAppKit = true
         scene.snapshot = snapshot
         scene.background = DisplaySceneRouting.background(for: screen, world: snapshot.world ?? SceneWorld())
         scene.viewport = DisplaySceneRouting.viewport(for: screen, world: snapshot.world ?? SceneWorld())
