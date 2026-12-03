@@ -658,7 +658,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         var snapshot = usesLiveSource ? (liveSource?.snapshot ?? .empty()) : simulator.snapshot
         snapshot.action = currentAction.flatMap { $0.isActive(at: Date()) ? $0 : nil }
         snapshot.world = world
-        // One visitor per project once projects are known; the plain list before that.
+        // One visitor per task or waiting conversation once projects are known; the plain list before that.
         snapshot.pendingNotes = projects.isEmpty ? (notesInbox?.notes ?? []) : ProjectBoard.visitors(projects)
         snapshot.replyQueue = watchesReplies && replyItems != nil
             ? Array(visibleReplies.prefix(ReplyItem.maximumItems)) : nil

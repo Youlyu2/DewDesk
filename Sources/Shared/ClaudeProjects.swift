@@ -327,11 +327,16 @@ enum ProjectBoard {
                  words(project.name))
             }
             for entryIndex in projects[index].entries.indices {
-                let own = words(projects[index].entries[entryIndex].title + " " + (projects[index].entries[entryIndex].detail ?? ""))
+                // The title only: a to-do's detail is mostly where it came from
+                // (chat, sender), which says who asked, not which direction it is.
+                let own = words(projects[index].entries[entryIndex].title)
                 let scored = vocabularies.map { id, vocabulary, name in
-                    (id, own.intersection(vocabulary).count + 2 * own.intersection(name).count)
+                    (id, own.intersection(vocabulary).count + 2 * own.intersection(name).count, own.intersection(name).count)
                 }.sorted { $0.1 > $1.1 }
-                if let best = scored.first, best.1 >= 2, best.1 > (scored.dropFirst().first?.1 ?? 0) {
+                // Sure enough to file without asking: more than one word in common.
+                // A single shared word from the project's name (worth 3) is not
+                // enough; two-character words like 接入 are too common.
+                if let best = scored.first, best.1 >= 4, best.1 > (scored.dropFirst().first?.1 ?? 0) {
                     projects[index].entries[entryIndex].suggestion = best.0
                 }
             }
@@ -376,7 +381,9 @@ enum ProjectBoard {
     /// Lower-cased ASCII words and Chinese character pairs, minus filler.
     static func words(_ text: String) -> Set<String> {
         var result = Set<String>(), ascii = "", han: [Character] = []
-        let stop: Set<String> = ["the", "and", "for", "btw", "fork", "of", "to", "in", "on", "fix", "问题", "一下", "这个", "什么", "任务", "会话"]
+        let stop: Set<String> = ["the", "and", "for", "btw", "fork", "of", "to", "in", "on", "fix", "问题", "一下", "这个", "什么", "任务", "会话",
+                                 // Words of everyday chores, shared by tasks of every direction.
+                                 "回复", "评论", "周报", "飞书", "私聊", "排查", "原因", "确认", "一步", "下一", "看看", "处理"]
         func flushASCII() { if ascii.count >= 2, !stop.contains(ascii) { result.insert(ascii) }; ascii = "" }
         func flushHan() {
             if han.count >= 2 { for i in 0..<(han.count - 1) { let pair = String(han[i...i + 1]); if !stop.contains(pair) { result.insert(pair) } } }
@@ -391,20 +398,28 @@ enum ProjectBoard {
         return result
     }
 
-    /// One visitor per project with something for the person: the room shows
-    /// directions, not individual tasks. Seats follow the sidebar order.
+    /// One visitor per thing that needs the person: each to-do, each
+    /// conversation waiting on them or finished and unread. Not one per
+    /// project: the card names the task itself, with its project and state.
     static func visitors(_ projects: [Project]) -> [PendingNote] {
-        projects.enumerated().compactMap { index, project in
-            guard project.needsYou + project.todo + project.unread > 0 else { return nil }
-            let oldest = ([project.coordinator].compactMap { $0 } + project.entries)
-                .filter { $0.needsYou || $0.isNote || $0.status == .waiting(.finished) }.map(\.since).min() ?? Date()
-            var note = PendingNote(id: "project-\(project.isUnfiled ? "unfiled" : project.id)",
-                                   text: "\(project.name)\n\(project.summary)", createdAt: oldest,
-                                   slot: project.isUnfiled ? 999 : index)
-            let top = project.entries.filter(\.isNote).map(\.priority).max() ?? PendingNote.normalPriority
-            if project.needsYou > 0 || top == PendingNote.highPriority { note.priority = PendingNote.highPriority }
-            return note
+        var seen = Set<String>()
+        var visitors: [PendingNote] = []
+        for project in projects {
+            for entry in [project.coordinator].compactMap({ $0 }) + project.entries
+            where entry.needsYou || entry.isNote || entry.status == .waiting(.finished) {
+                let id = entry.noteID ?? entry.id
+                guard seen.insert(id).inserted else { continue }
+                var lines = [entry.title, project.isUnfiled ? entry.statusLabel : "\(entry.statusLabel) · \(project.name)"]
+                if let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                    lines.append(String(detail.prefix(400)))
+                }
+                var note = PendingNote(id: String(id.prefix(128)), text: String(lines.joined(separator: "\n").prefix(PendingNote.maximumTextLength)),
+                                       createdAt: entry.since, slot: visitors.count)
+                note.priority = entry.needsYou ? PendingNote.highPriority : entry.priority
+                visitors.append(note)
+            }
         }
+        return visitors
     }
 
     /// Opens a new Claude conversation with the task already typed in, in the

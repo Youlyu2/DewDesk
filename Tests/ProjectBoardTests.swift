@@ -120,15 +120,22 @@ enum ProjectBoardTests {
         let unfiledNow = ProjectBoard.build(groups: groups, overlay: filingOverlay, records: records, live: live, replies: replies, notes: notes, now: now)
         expect(ProjectBoard.autoFiling(unfiledNow, overlay: filingOverlay).map { "\($0.0)>\($0.1)" } == ["n2>\(al)"],
                "only tasks (not conversations) with a clear fit are filed automatically")
+        let chores = [PendingNote(id: "c1", text: "回复上周周报为何只有归因没 todo\n飞书 · 某人 @ 私聊", createdAt: now),
+                      PendingNote(id: "c2", text: "总结结论：上线可行性", createdAt: now)]
+        let choreBoard = ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live, replies: replies,
+                                            notes: notes + chores, now: now)
+        expect(ProjectBoard.autoFiling(choreBoard, overlay: filingOverlay).map(\.0) == ["n2"],
+               "a chore sharing only everyday words, or one word of a project name, stays unfiled")
         filingOverlay.autoFiled = ["n2"]
         expect(ProjectBoard.autoFiling(unfiledNow, overlay: filingOverlay).isEmpty, "and never twice, so a manual undo sticks")
 
         // Visitors and links.
         let visitors = ProjectBoard.visitors(ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live,
                                                                  replies: replies, notes: notes, now: now))
-        expect(visitors.map(\.id) == ["project-cg-launch", "project-cg-al", "project-unfiled"] && visitors[1].text == "Train Pipeline 稳定性\n1 个等你 · 1 个在跑"
-               && visitors[1].priority == PendingNote.highPriority && visitors.map(\.slot) == [0, 1, 999],
-               "one visitor per project with something for you, seated in sidebar order")
+        expect(visitors.map(\.id) == ["n1", "local_task", "n3", "n2"] && visitors.map(\.slot) == [0, 1, 2, 3]
+               && visitors[1].text == "第二行问题修复\n等你回复 · Train Pipeline 稳定性\n要提交吗？"
+               && visitors[1].priority == PendingNote.highPriority && visitors[2].text == "验证测试环境\n待开始",
+               "one visitor per task or waiting conversation, never one per project")
         try PendingNote.validate(visitors)
         expect(true, "project visitors are valid notes")
         let start = ProjectBoard.startLink(task: "下线旧模型", project: projects[1])!

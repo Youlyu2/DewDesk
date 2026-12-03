@@ -103,6 +103,14 @@ enum PendingNoteInboxTests {
         try liveStore.write(lastGood)
         live.reloadIfChanged()
         expect(live.loadError == nil, "repaired file clears the error")
+
+        // A retired session marker (the old 自主工作 "autopilot") is dropped on read, not fatal.
+        let oldURL = folder.appendingPathComponent("old.json")
+        try Data(#"[{"id":"a","text":"旧任务","createdAt":0,"session":"autopilot"},{"id":"b","text":"开了会话","createdAt":0,"session":"local_00000000-0000-4000-8000-000000000001"}]"#.utf8).write(to: oldURL)
+        let old = PendingNoteInbox(store: PendingNoteStore(url: oldURL))
+        expect(old.loadError == nil && old.notes.map(\.text) == ["旧任务", "开了会话"] && old.notes[0].session == nil
+               && old.notes[1].session == "local_00000000-0000-4000-8000-000000000001",
+               "an unknown session marker is dropped instead of refusing the inbox")
         print("PASS: \(checks) pending inbox checks")
     }
 }
