@@ -209,8 +209,7 @@ struct SidePanelContent: Equatable {
         // the menu bar badge, a question left for days stays in its project only.
         let waiting = projects.flatMap { project in
             ([project.coordinator].compactMap { $0 } + project.entries)
-                .filter { $0.needsYou && ($0.status == .waiting(.approval)
-                    || now.timeIntervalSince($0.since) <= ReplyItem.currentWindow) }
+                .filter { $0.waitsOnYou(now: now) }
                 .map { ($0, project) }
         }.sorted { $0.0.since > $1.0.since }
         if !waiting.isEmpty {
@@ -227,10 +226,7 @@ struct SidePanelContent: Equatable {
         // 我记的: every task the person typed themself, whichever project it is in.
         // Lark todos (lark-…) are not theirs.
         let mine = projects.flatMap { project in
-            project.entries.filter { entry in
-                guard let note = entry.noteID else { return false }
-                return !note.hasPrefix("lark-") && !note.hasPrefix("project-")
-            }.map { ($0, project) }
+            project.entries.filter(\.isOwnTask).map { ($0, project) }
         }.sorted { a, b in
             if a.0.isNote != b.0.isNote { return a.0.isNote }
             return a.0.since > b.0.since
@@ -277,7 +273,7 @@ struct SidePanelContent: Equatable {
         var messages = groups.filter { $0.id == "waiting" || $0.id == "mine" }
         let running = across(\.isRunning)
         if !running.isEmpty { messages.append(Group(id: "running", title: "在跑", count: "\(running.count)", rows: running, attention: false)) }
-        let unread = across { $0.status == .waiting(.finished) && now.timeIntervalSince($0.since) <= ReplyItem.currentWindow }
+        let unread = across { $0.finishedUnread(now: now) }
         if !unread.isEmpty { messages.append(Group(id: "unread", title: "做完待看", count: "\(unread.count)", rows: unread, attention: false)) }
         var content = SidePanelContent(groups: groups, waitingCount: waiting.count)
         content.messages = messages

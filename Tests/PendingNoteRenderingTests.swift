@@ -135,15 +135,22 @@ import Darwin
             for person in people {
                 expect(crowdBounds.contains(person.bubble) && crowdBounds.contains(person.spriteBounds),
                     "crowd visitor and card stay inside \(size)")
-                expect(person.feet.y < size.height * 0.25 && person.bubble.maxY < size.height * 0.47
-                       && person.spriteBounds.minY > 60 * hudScale,
+                expect(person.feet.y < size.height * 0.25 && person.spriteBounds.minY > 60 * hudScale,
                     "the crowd stays on the ground band above the HUD at \(size)")
             }
+            // Everyone's card fits on the board above the crowd, none covering another.
+            let heads = people.map { $0.spriteBounds.maxY }.max()!
+            expect(people.allSatisfy { $0.showsBubble && $0.bubble.minY > heads && $0.bubble.height >= 30 * people[0].scale },
+                "every crowd member has a card above all heads at \(size)")
+            for (i, a) in people.enumerated() { for b in people[(i + 1)...] {
+                expect(!a.bubble.intersects(b.bubble), "crowd cards never overlap at \(size)")
+            } }
         }
         let crowdPeople = PendingNoteVisitors.placements(notes: crowd, bounds: bounds, at: date, reduceMotion: false)
-        let carded = Set(crowdPeople.filter(\.showsBubble).map(\.note.id))
-        expect(carded == Set((32..<40).map { "crowd-\($0)" }),
-            "in a crowd only the eight longest-waiting visitors carry a note card")
+        expect(crowdPeople.allSatisfy(\.showsBubble), "in a crowd every visitor still carries a note card")
+        for a in crowdPeople { for b in crowdPeople where abs(a.bubble.minX - b.bubble.minX) < 1 && a.rank < b.rank {
+            expect(a.bubble.minY > b.bubble.minY, "within a board column the head of the queue is on top")
+        } }
         var rankedCrowd = crowd
         rankedCrowd[0].priority = PendingNote.highPriority      // newest, but urgent
         rankedCrowd[5].heat = 30                                 // lively discussion
@@ -153,9 +160,7 @@ import Darwin
         expect(rankOf["crowd-0"] == 0 && rankOf["crowd-5"] == 1 && rankOf["crowd-38"] == 2 && rankOf["crowd-39"] == 39
                && Set(rankedPeople.map(\.rank)) == Set(0..<40),
                "queue numbers follow priority, then heat, then waiting time")
-        expect(Set(rankedPeople.filter(\.showsBubble).map(\.note.id))
-               == Set(["crowd-0", "crowd-5"] + (33..<39).map { "crowd-\($0)" }),
-               "the eight cards go to the head of the queue")
+        expect(rankedPeople.allSatisfy(\.showsBubble), "re-ranking keeps every card")
         save(render(rankedCrowd), "visitors-40-ranked-day")
         expect(!same(render(rankedCrowd), render(crowd)), "priority and heat change what the cards show")
         var rankedEight = Array(crowd.prefix(8))

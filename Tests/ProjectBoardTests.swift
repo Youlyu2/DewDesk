@@ -131,11 +131,20 @@ enum ProjectBoardTests {
 
         // Visitors and links.
         let visitors = ProjectBoard.visitors(ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live,
-                                                                 replies: replies, notes: notes, now: now))
+                                                                 replies: replies, notes: notes, now: now), now: now)
         expect(visitors.map(\.id) == ["n1", "local_task", "n3", "n2"] && visitors.map(\.slot) == [0, 1, 2, 3]
                && visitors[1].text == "第二行问题修复\n等你回复 · Train Pipeline 稳定性\n要提交吗？"
                && visitors[1].priority == PendingNote.highPriority && visitors[2].text == "验证测试环境\n待开始",
                "one visitor per task or waiting conversation, never one per project")
+        // The door follows 消息: no Lark todos, no stale questions, no own task that is running right now.
+        var running = PendingNote(id: "n4", text: "第三个问题", createdAt: now, slot: 3); running.session = "local_fork"
+        let extras = [PendingNote(id: "lark-om_1", text: "看下 MR\n飞书 · A @ B", createdAt: now, slot: 4), running]
+        let staleReplies = replies + [ReplyItem(id: "local_old", title: "x", kind: .blocked, ask: "还要吗？",
+                                                since: now.addingTimeInterval(-5 * 86_400), turn: "t")]
+        let quieter = ProjectBoard.visitors(ProjectBoard.build(groups: groups, overlay: ProjectBoardOverlay(), records: records, live: live,
+                                                               replies: staleReplies, notes: notes + extras, now: now), now: now)
+        expect(quieter.map(\.id) == visitors.map(\.id),
+               "Lark todos, questions older than the reply window and running own tasks stay off the door: \(quieter.map(\.id))")
         try PendingNote.validate(visitors)
         expect(true, "project visitors are valid notes")
         let start = ProjectBoard.startLink(task: "下线旧模型", project: projects[1])!

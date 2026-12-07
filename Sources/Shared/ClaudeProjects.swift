@@ -158,6 +158,23 @@ struct ProjectEntry: Equatable {
     }
     var isRunning: Bool { status == .running }
 
+    // The side panel's 消息 list and the visitors at the door share these,
+    // so a person outside is always a line in 消息 and the other way round.
+    /// Waiting on the person and still current: a question older than the
+    /// reply window stays in its project only; an approval never ages out.
+    func waitsOnYou(now: Date) -> Bool {
+        needsYou && (status == .waiting(.approval) || now.timeIntervalSince(since) <= ReplyItem.currentWindow)
+    }
+    /// A finished turn recent enough to still count as unread.
+    func finishedUnread(now: Date) -> Bool {
+        status == .waiting(.finished) && now.timeIntervalSince(since) <= ReplyItem.currentWindow
+    }
+    /// A task the person wrote down themself (not a Lark todo or a project placeholder).
+    var isOwnTask: Bool {
+        guard let noteID else { return false }
+        return !noteID.hasPrefix("lark-") && !noteID.hasPrefix("project-")
+    }
+
     var statusLabel: String {
         switch status {
         case .running: return "在跑"
@@ -398,15 +415,17 @@ enum ProjectBoard {
         return result
     }
 
-    /// One visitor per thing that needs the person: each to-do, each
-    /// conversation waiting on them or finished and unread. Not one per
-    /// project: the card names the task itself, with its project and state.
-    static func visitors(_ projects: [Project]) -> [PendingNote] {
+    /// One visitor per line in the side panel's 消息 list that is on the
+    /// person: each current question, each of their own tasks not running
+    /// right now, each recent unread finish. Running conversations sit at the
+    /// desk instead; Lark todos and stale questions stay in their projects.
+    /// Not one per project: the card names the task itself.
+    static func visitors(_ projects: [Project], now: Date = Date()) -> [PendingNote] {
         var seen = Set<String>()
         var visitors: [PendingNote] = []
         for project in projects {
             for entry in [project.coordinator].compactMap({ $0 }) + project.entries
-            where entry.needsYou || entry.isNote || entry.status == .waiting(.finished) {
+            where entry.waitsOnYou(now: now) || (entry.isOwnTask && !entry.isRunning) || entry.finishedUnread(now: now) {
                 let id = entry.noteID ?? entry.id
                 guard seen.insert(id).inserted else { continue }
                 var lines = [entry.title, project.isUnfiled ? entry.statusLabel : "\(entry.statusLabel) · \(project.name)"]

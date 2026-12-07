@@ -15,15 +15,15 @@ enum PendingNoteVisitors {
         let note: PendingNote
         let slot: Int
         let cell: CGRect
-        let bubble: CGRect
+        var bubble: CGRect
         let feet: CGPoint
         let spriteHeight: CGFloat
         let scale: CGFloat
         let motion: Motion
         let accent: UInt32
         let waitingLabel: String
-        /// In a crowd only the front of the queue carries a full note card;
-        /// the rest wear a small numbered tag so cards stay readable.
+        /// Every visitor carries a card. In a crowd the cards move up onto a
+        /// board in the sky and the person wears the matching number.
         let showsBubble: Bool
         /// Place in the queue (0 = first): priority, then discussion heat, then wait.
         let rank: Int
@@ -120,7 +120,7 @@ enum PendingNoteVisitors {
         let firstFeetY = max(bottomMargin * scale, 60 * hudScale + 24 * scale)
         var ranks: [String: Int] = [:]
         for (index, note) in PendingNote.ranked(unique).enumerated() { ranks[note.id] = index }
-        return unique.compactMap { note in
+        let people: [Placement] = unique.compactMap { note in
             guard let slot = seats[note.id] else { return nil }
             let centerX: CGFloat, baseY: CGFloat
             if slot < grid {
@@ -149,8 +149,41 @@ enum PendingNoteVisitors {
                 spriteHeight: spriteHeight * scale, scale: scale, motion: movement,
                 accent: palette[slot % palette.count],
                 waitingLabel: note.waitingLabel(at: date),
-                showsBubble: (ranks[note.id] ?? 0) < maximumBubbles, rank: ranks[note.id] ?? 0)
+                showsBubble: true, rank: ranks[note.id] ?? 0)
         }
+        return people.count > maximumBubbles ? board(people, bounds: bounds, scale: scale, margin: margin) : people
+    }
+
+    /// A crowd's cards can't all hang over heads without burying each other,
+    /// so they line up on a board above the crowd instead: columns follow
+    /// where people stand from left to right, and inside a column the head
+    /// of the queue is on top. Positions depend only on seats and ranks.
+    private static func board(_ people: [Placement], bounds: CGRect, scale s: CGFloat, margin: CGFloat) -> [Placement] {
+        let gap = 6 * s
+        let tallest = people.map { $0.cell.minY + 14 * s + $0.spriteHeight }.max() ?? bounds.minY
+        let floor = tallest + 12 * s + 18 * s + 5 * s + gap  // above every number tag, wherever they walk
+        let ceiling = bounds.maxY - 44 * s                 // clear of the menu bar on the desktop
+        let width = bounds.width - margin * 2
+        var columns = max(1, Int((width + gap) / (190 * s + gap)))
+        columns = min(columns, people.count)
+        let rows = Int(ceil(Double(people.count) / Double(columns)))
+        let cardWidth = min(250 * s, (width - CGFloat(columns - 1) * gap) / CGFloat(columns))
+        let cardHeight = max(30 * s, min(bubbleHeight * s, (ceiling - floor - CGFloat(rows - 1) * gap) / CGFloat(rows)))
+        let used = CGFloat(columns) * cardWidth + CGFloat(columns - 1) * gap
+        let left = bounds.minX + margin + (width - used) / 2
+        let byPosition = people.enumerated().sorted {
+            ($0.element.cell.midX, $0.element.slot) < ($1.element.cell.midX, $1.element.slot) }
+        var result = people
+        for column in 0..<columns {
+            let start = column * rows, end = min(start + rows, byPosition.count)
+            guard start < end else { break }
+            let stack = byPosition[start..<end].sorted { $0.element.rank < $1.element.rank }
+            for (row, entry) in stack.enumerated() {
+                result[entry.offset].bubble = CGRect(x: left + CGFloat(column) * (cardWidth + gap),
+                    y: floor + CGFloat(rows - 1 - row) * (cardHeight + gap), width: cardWidth, height: cardHeight)
+            }
+        }
+        return result
     }
 
     static func draw(in c: CGContext, bounds: CGRect, notes: [PendingNote], world: SceneWorld,
@@ -196,13 +229,11 @@ enum PendingNoteVisitors {
             c.endTransparencyLayer(); c.restoreGState()
             // Up to eight visitors never overlap, so each card is drawn with its owner.
             if !crowded { drawBubble(in: c, visitor: visitor) }
-            else if !visitor.showsBubble { drawTag(in: c, visitor: visitor, feet: feet) }
+            else { drawTag(in: c, visitor: visitor, feet: feet) }
         }
         if crowded {
-            // Cards go over the whole crowd; the head of the queue ends up on top.
-            for visitor in visitors.filter(\.showsBubble).sorted(by: { $0.rank > $1.rank }) {
-                drawBubble(in: c, visitor: visitor)
-            }
+            // The board: one card per visitor, numbered like the tags below.
+            for visitor in visitors { drawBubble(in: c, visitor: visitor, tail: false) }
         }
         c.restoreGState()
     }
@@ -240,8 +271,9 @@ enum PendingNoteVisitors {
     private struct BubbleSlot: Hashable { let id: String; let width: Int, height: Int, scale: Int }
     private static var bubbleImages: [BubbleSlot: (key: BubbleKey, image: CGImage)] = [:]
 
-    private static func drawBubble(in c: CGContext, visitor: Placement) {
+    private static func drawBubble(in c: CGContext, visitor: Placement, tail drawsTail: Bool = true) {
         let r = visitor.bubble, s = visitor.scale
+        guard drawsTail else { if let image = bubbleImage(visitor) { c.draw(image, in: r) }; return }
         let tail = CGMutablePath()
         tail.addLines(between: [CGPoint(x: visitor.feet.x - 5 * s, y: r.minY + 2 * s),
             CGPoint(x: visitor.feet.x + 5 * s, y: r.minY + 2 * s),
@@ -338,7 +370,8 @@ enum PendingNoteVisitors {
         c.setShouldAntialias(true)
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
         paragraph.minimumLineHeight = 16.5 * s; paragraph.maximumLineHeight = 16.5 * s
-        (key.text as NSString).draw(with: CGRect(x: 11 * s, y: 27 * s, width: r.width - 22 * s, height: 34 * s),
+        (key.text as NSString).draw(with: CGRect(x: 11 * s, y: 27 * s, width: r.width - 22 * s,
+                                                 height: max(17 * s, r.height - 34 * s)),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
             attributes: [.font: NSFont.systemFont(ofSize: 15 * s, weight: .medium),
                          .foregroundColor: WorldAtmosphere.color(0x3B3226), .paragraphStyle: paragraph])
@@ -362,7 +395,7 @@ enum PendingNoteVisitors {
         NSGraphicsContext.restoreGraphicsState()
         guard let image = c.makeImage() else { return nil }
         // Departed visitors leave entries behind; start over rather than track them.
-        if bubbleImages.count >= 128 { bubbleImages.removeAll(keepingCapacity: true) }
+        if bubbleImages.count >= 512 { bubbleImages.removeAll(keepingCapacity: true) }
         bubbleImages[slot] = (key, image)
         return image
     }
