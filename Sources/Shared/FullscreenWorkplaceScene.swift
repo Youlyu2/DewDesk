@@ -255,7 +255,7 @@ enum FullscreenWorkplaceScene {
             else if let started = task.startedAt {
                 let seconds = max(0, Int(snapshot.updatedAt.timeIntervalSince(started)))
                 elapsed = String(format: "已运行 %02d:%02d", seconds / 60, seconds % 60)
-            } else { elapsed = live ? "\(agent) 实时会话" : "模拟 Codex 会话" }
+            } else { elapsed = live ? "\(task.origin?.agentName ?? agent) 实时会话" : "模拟 Codex 会话" }
             label(elapsed, at: CGPoint(x: r.minX + 15, y: r.minY + 15), size: 10, color: tint(0x7F9E8D), width: r.width - 30)
         }
         block(c, CGRect(x: r.maxX - 11, y: r.minY + 3, width: 3, height: 3), statusColor)
@@ -266,7 +266,7 @@ enum FullscreenWorkplaceScene {
     private static func executionContent(_ c: CGContext, task: WorkplaceTask, snapshot: SceneSnapshot,
                                          screen r: CGRect, upper: Bool, fresh: Bool, accent: NSColor) {
         let details = task.executionDetails
-        let agent = snapshot.taskOrigin?.agentName ?? "Codex"
+        let agent = task.origin?.agentName ?? snapshot.taskOrigin?.agentName ?? "Codex"
         let action: String
         if !fresh { action = "状态未知 · 已断开连接" }
         else if task.status == .running, details?.phase == .tool, let tool = details?.toolName {
@@ -306,7 +306,9 @@ enum FullscreenWorkplaceScene {
             let seconds = max(0, Int(snapshot.updatedAt.timeIntervalSince(started)))
             elapsed = String(format: "本轮 %02d:%02d", seconds / 60, seconds % 60)
         } else { elapsed = "实时同步" }
-        label("\(task.sourceLabel) · \(elapsed)", at: CGPoint(x: r.minX + 15, y: r.minY + (upper ? 5 : 15)),
+        // With both agents in one room, each screen names whose session it is.
+        let place = snapshot.taskOrigin == .live ? "\(task.origin?.agentName ?? "") · \(task.sourceLabel)" : task.sourceLabel
+        label("\(place) · \(elapsed)", at: CGPoint(x: r.minX + 15, y: r.minY + (upper ? 5 : 15)),
               size: upper ? 8 : 10, color: tint(0x7F9E8D), width: r.width - 30)
     }
 

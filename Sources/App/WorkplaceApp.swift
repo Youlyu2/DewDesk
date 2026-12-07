@@ -98,11 +98,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private let launchHidden: Bool
     private let presentation = ScenePresentationController()
     private var simulator: TaskSimulator!
-    private var codexSource: CodexLiveTaskSource?
-    private var claudeSource: CodexLiveTaskSource?
-    private var liveOrigin: WorkplaceTaskOrigin = .codex
-    private var liveSource: CodexLiveTaskSource? { liveOrigin == .claude ? claudeSource : codexSource }
-    private var liveAgent: String { liveOrigin.agentName }
+    /// Codex and Claude Code together: one room shows both agents' sessions.
+    private var liveSource: CombinedLiveTaskSource?
+    private var liveAgent: String { WorkplaceTaskOrigin.live.agentName }
     private var usesLiveSource = true
     private var sourcePicker: NSSegmentedControl!
     private var sourceHint: NSTextField!
@@ -225,9 +223,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         simulator = TaskSimulator(snapshot: simulationSeed)
         simulator.tick()
         usesLiveSource = !launchDemo
-        liveOrigin = restored.taskOrigin == .claude ? .claude : .codex
-        codexSource = CodexLiveTaskSource(snapshot: restored)
-        claudeSource = CodexLiveTaskSource(snapshot: restored, observer: ClaudeSessionObserver(), origin: .claude)
+        liveSource = CombinedLiveTaskSource(snapshot: restored, parts: [
+            CodexLiveTaskSource(snapshot: restored),
+            CodexLiveTaskSource(snapshot: restored, observer: ClaudeSessionObserver(), origin: .claude)])
         if launchDemo { simulator.setDemoRunning(true) }
         if !launchDemo { island = IslandController(stateDirectory: stateURL.deletingLastPathComponent()) }
         buildMenu()
@@ -246,11 +244,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             self.currentAction = nil
             self.update()
         }
-        for source in [codexSource, claudeSource] {
-            source?.onChange = { [weak self, weak source] in
-                guard let self = self, self.usesLiveSource, source === self.liveSource else { return }
-                self.update()
-            }
+        liveSource?.onChange = { [weak self] in
+            guard let self, self.usesLiveSource else { return }
+            self.update()
         }
         update()
         if usesLiveSource { liveSource?.start() }
@@ -475,11 +471,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sourceGroup.orientation = .vertical
         sourceGroup.alignment = .leading
         sourceGroup.spacing = 6
-        sourcePicker = NSSegmentedControl(labels: ["Codex", "Claude", "模拟"], trackingMode: .selectOne, target: self, action: #selector(sourceChanged))
+        sourcePicker = NSSegmentedControl(labels: ["实时", "模拟"], trackingMode: .selectOne, target: self, action: #selector(sourceChanged))
         sourcePicker.segmentStyle = .rounded
-        sourcePicker.setWidth(70, forSegment: 0)
-        sourcePicker.setWidth(70, forSegment: 1)
-        sourcePicker.setWidth(62, forSegment: 2)
+        sourcePicker.setWidth(101, forSegment: 0)
+        sourcePicker.setWidth(101, forSegment: 1)
         sourcePicker.setAccessibilityLabel("任务来源")
         sourceGroup.addArrangedSubview(sourcePicker)
         sourceHint = label("基础三屏，随任务扩展。", size: 11, color: AppPalette.secondary)
@@ -635,8 +630,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         menu.addItem(workbenchMenus.makeMachineItem())
         let demo = menu.addItem(withTitle: "播放 / 停止演示", action: #selector(toggleDemo), keyEquivalent: "")
         demo.target = self
-        menu.addItem(withTitle: "使用 Codex 实时任务", action: #selector(useLiveTasks), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "使用 Claude 实时任务", action: #selector(useClaudeTasks), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "使用实时任务（Codex 和 Claude）", action: #selector(useLiveTasks), keyEquivalent: "").target = self
         menu.addItem(withTitle: "屏幕场景与环境…", action: #selector(openSceneSettings), keyEquivalent: "").target = self
         let settings = menu.addItem(withTitle: "壁纸与屏保设置", action: #selector(openScreenSaverSettings), keyEquivalent: "")
         settings.target = self
@@ -800,9 +794,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         update()
     }
 
-    /// The reply list follows the Claude source: with Codex or the simulator
-    /// selected, Claude's conversations are not read at all.
-    private var watchesReplies: Bool { usesLiveSource && liveOrigin == .claude }
+    /// The reply list follows the live source: with the simulator selected,
+    /// Claude's conversations are not read at all.
+    private var watchesReplies: Bool { usesLiveSource }
 
     private var visibleReplies: [ReplyItem] {
         guard watchesReplies else { return [] }
@@ -921,14 +915,13 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// Everything that used to need the main window or the menu bar, on the 更多 page.
     private func sideMoreItems() -> [SideMoreItem] {
         let source = NSMenu()
-        for (title, selector, on) in [("Codex 实时任务", #selector(useLiveTasks), usesLiveSource && liveOrigin == .codex),
-                                      ("Claude 实时任务", #selector(useClaudeTasks), usesLiveSource && liveOrigin == .claude),
+        for (title, selector, on) in [("实时任务（Codex 和 Claude）", #selector(useLiveTasks), usesLiveSource),
                                       ("模拟演示", #selector(toggleDemo), !usesLiveSource)] {
             let item = source.addItem(withTitle: title, action: selector, keyEquivalent: "")
             item.target = self
             item.state = on ? .on : .off
         }
-        let sourceName = usesLiveSource ? (liveOrigin == .claude ? "Claude 实时" : "Codex 实时") : "模拟演示"
+        let sourceName = usesLiveSource ? "Codex 和 Claude 实时" : "模拟演示"
         var items = [
             SideMoreItem(id: "source", title: "工位显示哪些会话", subtitle: sourceName, symbol: "rectangle.3.group", menu: source),
             SideMoreItem(id: "lark", title: "飞书待办监听", subtitle: "开关、判断模型、每日上限", symbol: "paperplane.fill",
@@ -1129,12 +1122,12 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             }
         }
         walkMenuItem?.title = theme.title(for: EmployeeAction.walk)
-        sourcePicker.selectedSegment = usesLiveSource ? (liveOrigin == .claude ? 1 : 0) : 2
+        sourcePicker.selectedSegment = usesLiveSource ? 0 : 1
         let demoHint = underwater ? "任务会显示在水中的潜水艇上。\n模拟任务仅用于查看效果。"
             : "基础三屏，随任务扩展。\n模拟任务仅用于查看效果。"
         sourceHint.stringValue = usesLiveSource ? (liveSource?.connectionMessage ?? "正在连接 \(liveAgent)…") : demoHint
         sourceHint.toolTip = sourceHint.stringValue
-        sourceFootnote.stringValue = usesLiveSource ? "\(liveOrigin == .claude ? "本机 Claude Code" : "本机与开发机") · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
+        sourceFootnote.stringValue = usesLiveSource ? "Codex 与 Claude Code · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
         sourceMenuTitle?.title = usesLiveSource ? "Dewdesk · \(liveAgent) 实时" : "Dewdesk · 模拟任务"
         if usesLiveSource {
             let total = liveSource?.totalSessionCount ?? snapshot.tasks.count
@@ -1321,7 +1314,6 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         openURL = { opened.append($0); return true }
         presentsWindows = false
         usesLiveSource = true
-        liveOrigin = .claude
         simulator = TaskSimulator()
         buildMenu()
         buildWindow()
@@ -1565,23 +1557,15 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         else { mutate { $0.setMode(mode) } }
     }
 
-    @objc private func sourceChanged() {
-        let segment = sourcePicker.selectedSegment
-        if segment == 2 { selectSource(live: false) }
-        else { selectSource(live: true, origin: segment == 1 ? .claude : .codex) }
-    }
-    @objc private func useLiveTasks() { selectSource(live: true, origin: .codex) }
-    @objc private func useClaudeTasks() { selectSource(live: true, origin: .claude) }
+    @objc private func sourceChanged() { selectSource(live: sourcePicker.selectedSegment == 0) }
+    @objc private func useLiveTasks() { selectSource(live: true) }
 
-    private func selectSource(live: Bool, origin: WorkplaceTaskOrigin? = nil) {
-        let target = origin ?? liveOrigin
-        guard live != usesLiveSource || (live && target != liveOrigin) else { return }
+    private func selectSource(live: Bool) {
+        guard live != usesLiveSource else { return }
         let preferences = currentSnapshot
         simulator.setDemoRunning(false)
-        // Only one live observer runs at a time.
         if usesLiveSource { liveSource?.stop() }
         usesLiveSource = live
-        liveOrigin = target
         hasBuiltTasks = false
         syncReplyWatching()
         if live {

@@ -235,6 +235,45 @@ struct CodexLiveTests {
         let tomorrow = Calendar.autoupdatingCurrent.date(byAdding: .day, value: 1, to: now)!
         restoredSource.tick(at: tomorrow)
         expect(restoredSource.snapshot.completedToday == 0, "real completion total resets at local calendar day change")
-        print("PASS: \(checks) read-only Codex projection and persistence checks (no live observer started)")
+
+        // Codex and Claude in one room (fixture observations only, nothing started).
+        let codexPart = CodexLiveTaskSource(), claudePart = CodexLiveTaskSource(origin: .claude)
+        let both = CombinedLiveTaskSource(parts: [codexPart, claudePart])
+        var merges = 0
+        both.onChange = { merges += 1 }
+        expect(both.snapshot.taskOrigin == .live && both.snapshot.tasks.isEmpty && !both.isConnected,
+               "the combined source starts offline with no tasks")
+        feed(codexPart, [session("c1"), session("c2", flags: ["waitingOnApproval"]), session("c3")], at: now)
+        var claudeSession = session("k1", pending: true); claudeSession.chatLink = "claude://claude.ai/resume?session=k1"
+        feed(claudePart, [session("k0"), claudeSession, session("k2"), session("k3")], at: now)
+        expect(merges == 2, "each agent's update refreshes the room")
+        let shown = both.snapshot.tasks
+        expect(shown.count == 6 && Set(shown.map(\.slot)) == Set(0..<6),
+               "both agents share the six screens: \(shown.map(\.id))")
+        expect(shown.filter { $0.status == .running }.count == 5 && shown.filter { $0.status == .waiting }.count == 1,
+               "running sessions go first, then waiting ones, across both agents")
+        expect(Set(shown.compactMap(\.origin)) == [.codex, .claude] && shown.allSatisfy { $0.origin != nil }
+               && shown.filter { $0.title.hasSuffix("k0") || $0.title.hasSuffix("k2") }.allSatisfy { $0.origin == .claude },
+               "each screen remembers which agent runs it")
+        expect(both.totalSessionCount == 7 && both.isConnected, "session counts add up across agents")
+        expect(both.chatLink(for: claudeSession.identity)?.scheme == "claude"
+               && both.chatLink(for: shown.first { $0.origin == .codex }!.id)?.scheme == "codex",
+               "a screen opens in its own agent's app")
+        let slots = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0.slot) })
+        feed(claudePart, [session("k0"), claudeSession, session("k2")], at: now.addingTimeInterval(5))
+        expect(both.snapshot.tasks.allSatisfy { slots[$0.id] == nil || slots[$0.id] == $0.slot },
+               "a session keeps its screen when another agent's session leaves")
+        feed(codexPart, [session("c1", runtime: "idle", turn: "completed")], at: now.addingTimeInterval(6))
+        feed(claudePart, [session("k0", runtime: "idle", turn: "completed")], at: now.addingTimeInterval(7))
+        expect(both.snapshot.completedToday == 2, "finished turns from both agents add up")
+        var saved = both.snapshot
+        saved.summaryDay = Calendar.autoupdatingCurrent.startOfDay(for: Date())
+        let reopened = CombinedLiveTaskSource(snapshot: saved, parts: [CodexLiveTaskSource(), CodexLiveTaskSource(origin: .claude)])
+        expect(reopened.snapshot.completedToday == 2 && reopened.snapshot.tasks.isEmpty,
+               "today's combined total survives a restart; stale screens do not")
+        both.setMode(.standing, at: now)
+        expect(both.snapshot.mode == .standing && codexPart.snapshot.mode == .standing && claudePart.snapshot.mode == .standing,
+               "posture applies to the whole room")
+        print("PASS: \(checks) read-only Codex (and combined) projection and persistence checks (no live observer started)")
     }
 }

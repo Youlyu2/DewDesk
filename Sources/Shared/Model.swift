@@ -16,10 +16,17 @@ enum WorkPosture: String, Codable { case sitting, standing }
 enum EmployeePose: String, Codable { case sitting, slacking, standing }
 enum EmployeeActivity: String, Codable { case working, waiting, resting, offline }
 enum WorkplaceTaskOrigin: String, Codable {
-    case simulation, codex, claude
+    /// `live` is Codex and Claude Code together; each task still says which one it came from.
+    case simulation, codex, claude, live
     /// Live origins mirror real sessions read-only; the simulator is editable.
     var isLive: Bool { self != .simulation }
-    var agentName: String { self == .claude ? "Claude" : "Codex" }
+    var agentName: String {
+        switch self {
+        case .claude: return "Claude"
+        case .live: return "Codex 和 Claude"
+        case .codex, .simulation: return "Codex"
+        }
+    }
 }
 
 enum WorkplaceBackground: String, Codable, CaseIterable {
@@ -302,6 +309,8 @@ struct WorkplaceTask: Codable, Equatable, Identifiable {
     /// thread title separate from the machine that is running it.
     var hostID: String? = nil
     var hostName: String? = nil
+    /// Which agent runs this session; absent in older snapshots and simulations.
+    var origin: WorkplaceTaskOrigin? = nil
 
     var sourceLabel: String {
         if let name = hostName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {

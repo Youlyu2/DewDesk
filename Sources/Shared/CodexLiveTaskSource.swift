@@ -167,7 +167,7 @@ final class CodexLiveTaskSource: TaskSource {
                 title: String((title.isEmpty ? "\(agent) 会话" : title).prefix(160)), status: status,
                 slot: old?.slot ?? -1, progress: nil, currentStep: String(detailedStep.prefix(160)),
                 startedAt: details == nil ? nil : session.startedAt, nextStep: next, executionDetails: details,
-                hostID: session.hostID, hostName: session.hostName)
+                hostID: session.hostID, hostName: session.hostName, origin: origin)
         }
 
         totalSessionCount = records.count
