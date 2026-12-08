@@ -214,8 +214,8 @@ final class ProjectSyncController {
 
     private let roots: () -> [String]
     private let git: ProjectGit
-    private let queue = DispatchQueue(label: "virtual-workplace.projects", qos: .utility)
-    private let workers = DispatchQueue(label: "virtual-workplace.projects.git", qos: .utility, attributes: .concurrent)
+    private let queue = DispatchQueue(label: "dewdesk.projects", qos: .utility)
+    private let workers = DispatchQueue(label: "dewdesk.projects.git", qos: .utility, attributes: .concurrent)
 
     /// `roots` is called on a background queue.
     init(roots: @escaping () -> [String], git: ProjectGit = ProjectGit()) {

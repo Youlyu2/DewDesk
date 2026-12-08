@@ -2,15 +2,15 @@ import Darwin
 import Foundation
 
 // dewdesk-bridge: run by Claude Code / Codex hooks. Forwards the hook's JSON
-// to Dewdesk's island socket; for a permission request it waits for the
+// to DewDesk's island socket; for a permission request it waits for the
 // user's answer and prints it in the form the agent reads.
 //
-// It must never get in the agent's way: when Dewdesk is not running, the
+// It must never get in the agent's way: when DewDesk is not running, the
 // socket is not ours, or anything fails, it exits 0 and prints nothing, and
 // the agent carries on with its own prompt.
 
 @main
-enum DewdeskBridge {
+enum DewDeskBridge {
     static func main() {
         let arguments = CommandLine.arguments
         let environment = ProcessInfo.processInfo.environment
@@ -18,7 +18,7 @@ enum DewdeskBridge {
         let source = value(after: "--source", in: arguments) ?? "claude"
         let socketPath = value(after: "--socket", in: arguments)
             ?? environment["DEWDESK_ISLAND_SOCKET"]
-            ?? NSHomeDirectory() + "/Library/Application Support/VirtualWorkplace/Island/island.sock"
+            ?? NSHomeDirectory() + "/Library/Application Support/DewDesk/Island/island.sock"
 
         // Not running (or not ours): stay out of the way.
         var info = stat()

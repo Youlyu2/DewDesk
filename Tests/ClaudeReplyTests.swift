@@ -211,7 +211,7 @@ struct ClaudeReplyTests {
         expect(scanner.scan(at: now)!.filter { $0.id == a }.map(\.title) == ["改了标题"],
                "the same conversation in two folders is listed once, by its latest state")
 
-        // Ignoring lasts for one turn and lives in Dewdesk's own folder.
+        // Ignoring lasts for one turn and lives in DewDesk's own folder.
         let store = folder.appendingPathComponent("state/reply-dismissed.json")
         var dismissals = ReplyDismissals(url: store)
         let first = scanner.scan(at: now)!.first!

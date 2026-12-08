@@ -205,7 +205,7 @@ static BOOL verifyIndependentSceneContexts(Class principal, NSString *statePath)
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc < 3) {
-            fprintf(stderr, "Usage: SaverHost /absolute/VirtualWorkplace.saver /absolute/output.png [--window] [--state-roundtrip | --headless-roundtrip]\n");
+            fprintf(stderr, "Usage: SaverHost /absolute/DewDesk.saver /absolute/output.png [--window] [--state-roundtrip | --headless-roundtrip]\n");
             return 2;
         }
         NSApplication *application = [NSApplication sharedApplication];
@@ -228,7 +228,7 @@ int main(int argc, const char *argv[]) {
         NSString *fixtureDirectory = nil;
         if (verifyState) {
             fixtureDirectory = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                [@"VirtualWorkplaceSaverCheck-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+                [@"DewDeskSaverCheck-" stringByAppendingString:NSUUID.UUID.UUIDString]];
             if (![[NSFileManager defaultManager] createDirectoryAtPath:fixtureDirectory
                     withIntermediateDirectories:YES attributes:nil error:&error]) return 1;
             NSString *statePath = [fixtureDirectory stringByAppendingPathComponent:@"state.json"];
@@ -266,7 +266,7 @@ int main(int argc, const char *argv[]) {
                                                     styleMask:NSWindowStyleMaskBorderless
                                                       backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
-        window.title = @"Dewdesk · 独立屏保生命周期测试";
+        window.title = @"DewDesk · 独立屏保生命周期测试";
         window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
         window.contentView = view;
         [window center];

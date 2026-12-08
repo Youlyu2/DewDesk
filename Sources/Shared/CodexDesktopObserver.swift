@@ -31,7 +31,7 @@ struct CodexObservationResult: Equatable {
 final class CodexDesktopObserver {
     var onUpdate: ((CodexObservationResult) -> Void)?
     private let control = CodexObserverControl()
-    private let queue = DispatchQueue(label: "virtual-workplace.codex-observer", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.codex-observer", qos: .utility)
 
     init() {}
     deinit { stop() }
@@ -138,7 +138,7 @@ private final class CodexObserverWorker {
                 do {
                     try connect()
                     publish(connected: false, message: "正在连接 Codex…")
-                    try enqueueRequest("initialize", params: ["clientType": "virtual-workplace-observer"], version: 0)
+                    try enqueueRequest("initialize", params: ["clientType": "dewdesk-observer"], version: 0)
                     while isRunning { try autoreleasepool { try pump() } }
                 } catch let error as CodexObserverFailure {
                     publish(connected: false, message: error.message, clear: true)

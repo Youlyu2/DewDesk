@@ -1,6 +1,6 @@
 import AppKit
 
-/// 刘海岛: Dewdesk's replacement for CodeIsland. Owns the socket server, the
+/// 刘海岛: DewDesk's replacement for CodeIsland. Owns the socket server, the
 /// session store, the panel, sounds, jumping back to a session, and the
 /// hook set-up for Claude Code and Codex.
 final class IslandController {
@@ -46,7 +46,7 @@ final class IslandController {
     }
 
     /// The installed copy of the bridge the hooks run. It lives outside the
-    /// app bundle so rebuilding or moving Dewdesk never breaks the hooks.
+    /// app bundle so rebuilding or moving DewDesk never breaks the hooks.
     var bridgeURL: URL { directory.appendingPathComponent("bin/\(IslandHooks.bridgeName)") }
 
     func start() {
@@ -60,7 +60,7 @@ final class IslandController {
         RunLoop.main.add(timer!, forMode: .common)
         // Scripts and shortcuts can open the island: the object is the state folder.
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(toggleOpen),
-            name: Notification.Name("local.virtualworkplace.island.open"), object: directory.deletingLastPathComponent().path,
+            name: Notification.Name("local.dewdesk.island.open"), object: directory.deletingLastPathComponent().path,
             suspensionBehavior: .deliverImmediately)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
                                                queue: .main) { [weak self] _ in
@@ -364,7 +364,7 @@ final class IslandController {
                 try manager.moveItem(at: temporary, to: bridgeURL)
             }
         } catch {
-            NSLog("Dewdesk island: could not install the bridge: \(error.localizedDescription)")
+            NSLog("DewDesk island: could not install the bridge: \(error.localizedDescription)")
         }
     }
 
@@ -390,26 +390,26 @@ final class IslandController {
         return value
     }
 
-    /// Installs Dewdesk's hooks for Claude Code and Codex, takes CodeIsland's
+    /// Installs DewDesk's hooks for Claude Code and Codex, takes CodeIsland's
     /// out (it answered the same requests), and quits CodeIsland so it cannot
     /// put them back. Every file is backed up first.
     func installHooks(confirm: Bool) {
         refreshBridgeCopy()
         guard FileManager.default.isExecutableFile(atPath: bridgeURL.path) else {
-            alert("找不到 dewdesk-bridge", "请用 scripts/build.sh 重新构建 Dewdesk 后再试。")
+            alert("找不到 dewdesk-bridge", "请用 scripts/build.sh 重新构建 DewDesk 后再试。")
             return
         }
         let codeIslandRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.codeisland.app").isEmpty
         let report = hookReport()
         if confirm {
-            var lines = ["会在 ~/.claude/settings.json 和 ~/.codex/hooks.json 里加入 Dewdesk 的 hooks，修改前先备份；其他 hooks 保持不变。"]
+            var lines = ["会在 ~/.claude/settings.json 和 ~/.codex/hooks.json 里加入 DewDesk 的 hooks，修改前先备份；其他 hooks 保持不变。"]
             if report.claude.codeIsland || report.codex.codeIsland {
                 lines.append("同时移除 CodeIsland 的 hooks：两边都等审批会让同一个请求要点两次。")
             }
             if codeIslandRunning { lines.append("CodeIsland 正在运行，会被退出（它启动时会把自己的 hooks 写回去，请把它从登录项里去掉）。") }
             lines.append("Codex 会提示有新 hook 需要确认：在 Codex 里运行 /hooks 信任一次即可。")
             let alert = NSAlert()
-            alert.messageText = "让 Dewdesk 接管 Claude Code / Codex 的刘海岛？"
+            alert.messageText = "让 DewDesk 接管 Claude Code / Codex 的刘海岛？"
             alert.informativeText = lines.joined(separator: "\n\n")
             alert.addButton(withTitle: "接入")
             alert.addButton(withTitle: "取消")
@@ -440,7 +440,7 @@ final class IslandController {
     func removeHooks() {
         var problems: [String] = []
         for url in [Self.claudeSettingsURL, Self.codexHooksURL] where FileManager.default.fileExists(atPath: url.path) {
-            do { try edit(url) { IslandHooks.removing(from: $0, where: IslandHooks.isDewdesk).settings } }
+            do { try edit(url) { IslandHooks.removing(from: $0, where: IslandHooks.isDewDesk).settings } }
             catch { problems.append("\(url.path)：\(error.localizedDescription)") }
         }
         cachedHooksInstalled = nil
@@ -457,7 +457,7 @@ final class IslandController {
             let data = try Data(contentsOf: url)
             if !data.isEmpty {
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    throw NSError(domain: "DewdeskIsland", code: 2, userInfo: [NSLocalizedDescriptionKey: "不是 JSON 对象，未修改"])
+                    throw NSError(domain: "DewDeskIsland", code: 2, userInfo: [NSLocalizedDescriptionKey: "不是 JSON 对象，未修改"])
                 }
                 settings = object
             }
@@ -530,9 +530,9 @@ final class IslandController {
         add("提示音", #selector(toggleSounds), state: preferences.playsSounds)
         add("自动批准的工具…", #selector(editAutoApprove))
         menu.addItem(.separator())
-        add(report.claude.dewdesk && !(report.claude.codeIsland || report.codex.codeIsland) && !report.claude.staleDewdesk
+        add(report.claude.dewdesk && !(report.claude.codeIsland || report.codex.codeIsland) && !report.claude.staleDewDesk
             ? "重新接入 Claude Code / Codex…" : "接入 Claude Code / Codex（替换 CodeIsland）…", #selector(installFromMenu))
-        add("移除 Dewdesk 的 hooks", #selector(removeFromMenu), enabled: report.claude.dewdesk || report.codex.dewdesk || report.claude.staleDewdesk)
+        add("移除 DewDesk 的 hooks", #selector(removeFromMenu), enabled: report.claude.dewdesk || report.codex.dewdesk || report.claude.staleDewDesk)
         add("打开备份文件夹", #selector(openBackups))
     }
 

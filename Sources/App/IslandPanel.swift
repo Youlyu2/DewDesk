@@ -118,7 +118,7 @@ final class IslandHostingView: NSHostingView<IslandRootView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Lets text fields on a card take typing without activating Dewdesk's windows.
+/// Lets text fields on a card take typing without activating DewDesk's windows.
 private final class IslandNSPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -290,7 +290,7 @@ struct IslandBranch: View {
 
 // MARK: Mascot
 
-/// Dewdesk's little worker, in pixels: hoodie in the agent's colour; types
+/// DewDesk's little worker, in pixels: hoodie in the agent's colour; types
 /// while working, waves an "!" when it needs you, smiles when done, dozes idle.
 struct IslandMascot: View {
     enum Mood { case working, attention, done, idle, failed }

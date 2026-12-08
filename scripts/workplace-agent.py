@@ -15,7 +15,7 @@ import time
 import uuid
 
 
-DEFAULT = Path.home() / "Library/Application Support/VirtualWorkplace"
+DEFAULT = Path.home() / "Library/Application Support/DewDesk"
 
 
 def atomic_json(path, value):

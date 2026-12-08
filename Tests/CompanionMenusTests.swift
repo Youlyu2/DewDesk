@@ -60,7 +60,7 @@ enum CompanionMenusTests {
         let keepAwake = KeepAwake(mode: .system)
         expect(!keepAwake.isHolding && ownAssertions().isEmpty, "following the system holds nothing")
         keepAwake.set(.always)
-        expect(keepAwake.isHolding && ownAssertions() == ["Dewdesk 保持唤醒"], "always: macOS reports exactly one hold from this process")
+        expect(keepAwake.isHolding && ownAssertions() == ["DewDesk 保持唤醒"], "always: macOS reports exactly one hold from this process")
         keepAwake.set(.always)
         expect(ownAssertions().count == 1, "re-selecting the same mode never stacks holds")
         keepAwake.set(.onPower)

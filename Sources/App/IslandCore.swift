@@ -1,6 +1,6 @@
 import Foundation
 
-// 刘海岛（Island）: the part of Dewdesk that took over from CodeIsland.
+// 刘海岛（Island）: the part of DewDesk that took over from CodeIsland.
 //
 // Claude Code and Codex run `dewdesk-bridge` from their hooks. The bridge
 // forwards each hook event over a Unix socket to the app; for a permission
@@ -392,7 +392,7 @@ final class IslandStore {
 // MARK: - Answers the agents read
 
 enum IslandAnswers {
-    static let denyMessage = "用户在 Dewdesk 中拒绝了这次操作"
+    static let denyMessage = "用户在 DewDesk 中拒绝了这次操作"
 
     static func allow() -> Data { encode(["behavior": "allow"]) }
 
@@ -537,7 +537,7 @@ enum IslandText {
 // MARK: - Hook configuration
 
 /// Edits Claude Code's settings.json and Codex's hooks.json. Every edit keeps
-/// what is not Dewdesk's; CodeIsland's entries are only removed on request.
+/// what is not DewDesk's; CodeIsland's entries are only removed on request.
 enum IslandHooks {
     static let bridgeName = "dewdesk-bridge"
     static let claudeEvents: [(String, Int)] = [
@@ -554,8 +554,8 @@ enum IslandHooks {
         "'\(bridge.replacingOccurrences(of: "'", with: "'\\''"))' --source \(source.rawValue)"
     }
 
-    /// Dewdesk's own entries, including the older telemetry hook it once installed.
-    static func isDewdesk(_ command: String) -> Bool {
+    /// DewDesk's own entries, including the older telemetry hook it once installed.
+    static func isDewDesk(_ command: String) -> Bool {
         command.contains(bridgeName) || command.contains("workplace-claude-hook.py")
     }
 
@@ -566,7 +566,7 @@ enum IslandHooks {
     struct Status: Equatable {
         var dewdesk = false
         var codeIsland = false
-        var staleDewdesk = false
+        var staleDewDesk = false
     }
 
     static func status(of settings: [String: Any], bridge: String, source: IslandSource) -> Status {
@@ -575,7 +575,7 @@ enum IslandHooks {
         var current = Set<String>()
         for command in commands(in: settings) {
             if command == wanted { current.insert(command) }
-            if isDewdesk(command) && command != wanted { status.staleDewdesk = true }
+            if isDewDesk(command) && command != wanted { status.staleDewDesk = true }
             if isCodeIsland(command) { status.codeIsland = true }
         }
         status.dewdesk = !current.isEmpty
@@ -616,9 +616,9 @@ enum IslandHooks {
         return (result, removed)
     }
 
-    /// Settings with exactly one current Dewdesk hook per event.
+    /// Settings with exactly one current DewDesk hook per event.
     static func installing(into settings: [String: Any], bridge: String, source: IslandSource) -> [String: Any] {
-        var result = removing(from: settings, where: isDewdesk).settings
+        var result = removing(from: settings, where: isDewDesk).settings
         var hooks = result["hooks"] as? [String: Any] ?? [:]
         let command = command(bridge: bridge, source: source)
         for (event, timeout) in source == .claude ? claudeEvents : codexEvents {
@@ -631,7 +631,7 @@ enum IslandHooks {
     }
 }
 
-/// Island preferences, stored next to the other Dewdesk state.
+/// Island preferences, stored next to the other DewDesk state.
 struct IslandPreferences: Codable, Equatable {
     var showsIsland = true
     var playsSounds = true

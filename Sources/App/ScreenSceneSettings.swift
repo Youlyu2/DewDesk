@@ -157,7 +157,7 @@ final class ScreenSceneSettingsController: NSObject {
         displayRows?.layoutSubtreeIfNeeded()
         root.layoutSubtreeIfNeeded()
         guard let image = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
-            throw NSError(domain: "VirtualWorkplace.ScreenScenes", code: 1,
+            throw NSError(domain: "DewDesk.ScreenScenes", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "无法创建屏幕设置预览"])
         }
         root.cacheDisplay(in: root.bounds, to: image)

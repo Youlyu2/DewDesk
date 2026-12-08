@@ -53,7 +53,7 @@ struct ClaudeSidebarGroups: Equatable {
     }
 }
 
-/// Dewdesk's own additions to the Claude groups: which conversation leads
+/// DewDesk's own additions to the Claude groups: which conversation leads
 /// each project, conversations filed here but not (yet) in the sidebar, and
 /// tasks the person just started in Claude, until their conversation appears.
 struct ProjectBoardOverlay: Codable, Equatable {
@@ -68,7 +68,7 @@ struct ProjectBoardOverlay: Codable, Equatable {
     var coordinators: [String: String] = [:]
     var sessionProjects: [String: String] = [:]
     var starts: [Start] = []
-    /// Tasks Dewdesk already filed by itself once; it never refiles them, so
+    /// Tasks DewDesk already filed by itself once; it never refiles them, so
     /// taking one out of a project by hand sticks.
     var autoFiled: [String]? = nil
 
@@ -149,8 +149,8 @@ struct ProjectEntry: Equatable {
     var priority: Int = PendingNote.normalPriority
     /// For entries not filed anywhere: the project they most likely belong to.
     var suggestion: String? = nil
-    /// Filed in Dewdesk but not (yet) in the Claude sidebar's group.
-    var onlyInDewdesk = false
+    /// Filed in DewDesk but not (yet) in the Claude sidebar's group.
+    var onlyInDewDesk = false
 
     var needsYou: Bool {
         if case .waiting(let kind) = status { return kind != .finished }
@@ -202,8 +202,8 @@ struct Project: Equatable {
     var entries: [ProjectEntry]
 
     var isUnfiled: Bool { id == Self.unfiledID }
-    /// Conversations filed here in Dewdesk that the Claude sidebar does not show in this group yet.
-    var unsynced: [ProjectEntry] { entries.filter(\.onlyInDewdesk) + (coordinator.map { $0.onlyInDewdesk ? [$0] : [] } ?? []) }
+    /// Conversations filed here in DewDesk that the Claude sidebar does not show in this group yet.
+    var unsynced: [ProjectEntry] { entries.filter(\.onlyInDewDesk) + (coordinator.map { $0.onlyInDewDesk ? [$0] : [] } ?? []) }
     private var all: [ProjectEntry] { (coordinator.map { [$0] } ?? []) + entries }
     var needsYou: Int { all.filter(\.needsYou).count }
     var running: Int { all.filter(\.isRunning).count }
@@ -269,7 +269,7 @@ enum ProjectBoard {
                                     folder: record.folder)
             // Forks follow their parent in the sidebar on their own; only a
             // conversation filed by itself needs moving there.
-            item.onlyInDewdesk = mine != nil && !synced && record.parent.flatMap({ byID[$0] }).flatMap(project(of:)) != mine
+            item.onlyInDewDesk = mine != nil && !synced && record.parent.flatMap({ byID[$0] }).flatMap(project(of:)) != mine
             return item
         }
         var members: [String: [ClaudeDesktopSessionRecord]] = [:]
@@ -320,7 +320,7 @@ enum ProjectBoard {
                     item.detail = item.detail ?? (rest.isEmpty ? nil : String(rest.prefix(240)))
                     item.noteID = note.id
                     item.priority = note.priorityLevel
-                    item.onlyInDewdesk = false
+                    item.onlyInDewDesk = false
                     return item
                 }
                 var item = ProjectEntry(id: note.id, title: title,
@@ -371,7 +371,7 @@ enum ProjectBoard {
         } ?? []
     }
 
-    /// Drops Dewdesk filings the Claude sidebar now agrees with (or overrides):
+    /// Drops DewDesk filings the Claude sidebar now agrees with (or overrides):
     /// from then on the sidebar is the record.
     static func pruneSynced(_ overlay: inout ProjectBoardOverlay, groups: ClaudeSidebarGroups) -> Bool {
         let before = overlay.sessionProjects.count
@@ -386,7 +386,7 @@ enum ProjectBoard {
         guard !project.isUnfiled, !sessions.isEmpty else { return nil }
         let list = sessions.prefix(40).map { "- \($0.id)（\($0.title)）" }.joined(separator: "\n")
         let prompt = """
-            【Dewdesk 同步侧边栏】请用 mcp__ccd_sidebar__move_sessions 把下面的会话移到 Claude 侧边栏分组「\(project.name)」（group_id: \(project.id)）：
+            【DewDesk 同步侧边栏】请用 mcp__ccd_sidebar__move_sessions 把下面的会话移到 Claude 侧边栏分组「\(project.name)」（group_id: \(project.id)）：
             \(list)
 
             如果某个会话是嵌套的子会话、工具要求连同父会话一起移动，就跳过它并在结果里说明，不要移动父会话。
@@ -477,7 +477,7 @@ final class ProjectBoardObserver {
         var replies: [ReplyItem]
     }
     var onUpdate: ((Snapshot) -> Void)?
-    private let queue = DispatchQueue(label: "virtual-workplace.projects-board", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.projects-board", qos: .utility)
     private var timer: DispatchSourceTimer?
     private let configURL: URL
     private let sessionsRoot: URL?

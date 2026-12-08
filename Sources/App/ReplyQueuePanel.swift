@@ -40,7 +40,7 @@ final class ReplyQueuePanelController: NSWindowController {
     private let summary = NSTextField(labelWithString: "")
     private let rows = ReplyQueueRows()
     private let footnote = NSTextField(wrappingLabelWithString:
-        "「忽略」只在 Dewdesk 里隐藏这一轮，不会改动会话；它有新一轮回复后会再出现。")
+        "「忽略」只在 DewDesk 里隐藏这一轮，不会改动会话；它有新一轮回复后会再出现。")
     private var restoreButton: NSButton!
     private var rendered: [ReplyItem]?
     private var renderedEarlier = 0
@@ -250,7 +250,7 @@ final class ReplyQueuePanelController: NSWindowController {
 }
 
 /// The same list as a submenu, for the menu bar icon and the main menu:
-/// choosing a conversation opens it without bringing Dewdesk forward.
+/// choosing a conversation opens it without bringing DewDesk forward.
 final class ReplyQueueMenus: NSObject, NSMenuDelegate {
     static let maximumRows = 12
     var items: () -> [ReplyItem] = { [] }

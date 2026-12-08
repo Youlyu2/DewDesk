@@ -1,7 +1,7 @@
 import Foundation
 
 /// A remote development machine the person reaches over SSH with their own
-/// keys or tickets. Dewdesk never stores a password and never asks for one.
+/// keys or tickets. DewDesk never stores a password and never asks for one.
 struct DevMachine: Codable, Equatable {
     var name: String
     /// `user@host` or a Host alias from `~/.ssh/config`.
@@ -31,7 +31,7 @@ struct DevMachineHealth: Equatable {
     var loginExpires: Date? = nil
     /// Claude Code processes alive on the machine.
     var sessions: Int? = nil
-    /// The tmux session Dewdesk starts is present.
+    /// The tmux session DewDesk starts is present.
     var keeper = false
     var hasTmux = true
     var diskPercent: Int? = nil
@@ -157,7 +157,7 @@ final class DevMachineMonitor {
 
     let configURL: URL
     private let run: CommandRunner
-    private let queue = DispatchQueue(label: "virtual-workplace.dev-machines", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.dev-machines", qos: .utility)
     private var timer: Timer?
     private var lastStart: [String: Date] = [:]
     /// The file as written, including entries that are not usable yet.

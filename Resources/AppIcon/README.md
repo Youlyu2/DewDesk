@@ -1,9 +1,9 @@
-# Dewdesk App 图标
+# DewDesk App 图标
 
 图标为原创暖色像素工位：木框、墨绿色背景、背影小人和薄荷绿显示器，与应用的小屋场景一致。
 
 - `icon-source.png`：内置 imagegen 生成的透明 PNG 源图，原始输出保留，未手工改绘。
-- `VirtualWorkplace.icns`：由源图通过原生 `sips` 与 `iconutil` 打包，覆盖16至1024像素。`scripts/build-app-icon.sh` 可重新生成。
+- `DewDesk.icns`：由源图通过原生 `sips` 与 `iconutil` 打包，覆盖16至1024像素。`scripts/build-app-icon.sh` 可重新生成。
 - 应用使用 `CFBundleIconFile` 声明，并在启动时从包内载入图标，应用和 Dock 使用同一资源。
 - 生成日期：2026-10-29。使用内置 imagegen，未使用 API/CLI fallback。
 

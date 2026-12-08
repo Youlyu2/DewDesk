@@ -106,7 +106,7 @@ enum ProjectAction: Equatable {
     case file(entryID: String, isNote: Bool, project: String?)
     case done(noteID: String)
     case add(text: String, project: String?)
-    /// Move this project's Dewdesk-only conversations into its Claude sidebar group.
+    /// Move this project's DewDesk-only conversations into its Claude sidebar group.
     case syncSidebar(project: String)
 }
 
@@ -196,7 +196,7 @@ struct SidePanelContent: Equatable {
     static func row(_ entry: ProjectEntry, project: Project?, owner: String = Project.unfiledID) -> Row {
         var subtitle = entry.detail
         if let project, subtitle == nil { subtitle = project.name }
-        if entry.onlyInDewdesk { subtitle = "◌ 侧边栏未同步" + (subtitle.map { " · \($0)" } ?? "") }
+        if entry.onlyInDewDesk { subtitle = "◌ 侧边栏未同步" + (subtitle.map { " · \($0)" } ?? "") }
         let opens: Row.Opens = entry.isNote ? .task : entry.link.map(Row.Opens.conversation) ?? .task
         return Row(id: entry.id, title: entry.title, subtitle: subtitle, status: entry.statusLabel,
                    tone: tone(entry), depth: min(2, entry.depth), opens: opens, since: entry.since,
@@ -326,7 +326,7 @@ final class SidePanelController: NSWindowController {
     let sceneView = WorkplaceSceneView(frame: CGRect(x: 0, y: 0, width: 290, height: 163))
     private var sceneBanner: NSView?
     private(set) var projects: [Project] = []
-    /// Where the next typed task goes; nil lets Dewdesk guess the project.
+    /// Where the next typed task goes; nil lets DewDesk guess the project.
     private(set) var addTarget: String?
 
     private(set) var content = SidePanelContent(groups: [], waitingCount: 0)
@@ -727,7 +727,7 @@ final class SidePanelController: NSWindowController {
         let header = QQGradientView()
 
         let avatar = NSImageView()
-        if let url = Bundle.main.url(forResource: "VirtualWorkplace", withExtension: "icns") { avatar.image = NSImage(contentsOf: url) }
+        if let url = Bundle.main.url(forResource: "DewDesk", withExtension: "icns") { avatar.image = NSImage(contentsOf: url) }
         else { avatar.image = NSImage(systemSymbolName: "person.crop.circle", accessibilityDescription: nil) }
         avatar.imageScaling = .scaleProportionallyUpOrDown
         avatar.wantsLayer = true
@@ -735,7 +735,7 @@ final class SidePanelController: NSWindowController {
         avatar.layer?.masksToBounds = true
         avatar.layer?.borderWidth = 2
         avatar.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
-        let name = NSTextField(labelWithString: "Dewdesk")
+        let name = NSTextField(labelWithString: "DewDesk")
         name.font = .systemFont(ofSize: 16, weight: .semibold)
         name.textColor = .white
         let online = NSView()
@@ -998,7 +998,7 @@ final class SidePanelController: NSWindowController {
                 })
             }
             // Conversations already in a Claude group are moved in Claude itself.
-            if !filed || entry.onlyInDewdesk {
+            if !filed || entry.onlyInDewDesk {
                 menu.addItem(.separator())
                 if let suggestion = entry.suggestion, let target = projects.first(where: { $0.id == suggestion }) {
                     menu.addItem(ActionItem("归到「\(target.name)」") { [weak self] in

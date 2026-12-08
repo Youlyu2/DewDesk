@@ -142,7 +142,7 @@ final class PendingNoteInbox {
         // Merge on top of whatever another local writer saved since our last look.
         reloadIfChanged()
         if let loadError {
-            throw NSError(domain: "VirtualWorkplace.PendingNotes", code: 1,
+            throw NSError(domain: "DewDesk.PendingNotes", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: loadError])
         }
     }

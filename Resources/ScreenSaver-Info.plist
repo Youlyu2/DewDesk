@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>CFBundleDisplayName</key><string>Dewdesk</string>
-    <key>CFBundleExecutable</key><string>VirtualWorkplace</string>
-    <key>CFBundleIdentifier</key><string>com.virtualworkplace.screensaver</string>
+    <key>CFBundleDisplayName</key><string>DewDesk</string>
+    <key>CFBundleExecutable</key><string>DewDesk</string>
+    <key>CFBundleIdentifier</key><string>com.dewdesk.screensaver</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>VirtualWorkplace</string>
+    <key>CFBundleName</key><string>DewDesk</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
     <key>CFBundleShortVersionString</key><string>0.11.0</string>
     <key>CFBundleVersion</key><string>27</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
-    <key>NSPrincipalClass</key><string>VirtualWorkplaceSaverView</string>
+    <key>NSPrincipalClass</key><string>DewDeskSaverView</string>
 </dict>
 </plist>

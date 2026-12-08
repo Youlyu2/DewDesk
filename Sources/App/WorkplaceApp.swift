@@ -266,7 +266,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         island?.start()
         syncActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
-                                                             reason: "Dewdesk keeps the screen saver's workplace state current")
+                                                             reason: "DewDesk keeps the screen saver's workplace state current")
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
@@ -283,9 +283,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         RunLoop.main.add(timer!, forMode: .common)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(openWindow), name: Notification.Name("local.virtualworkplace.openWindow"), object: stateURL.path)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(peekMenu), name: Notification.Name("local.virtualworkplace.peekMenu"), object: stateURL.path, suspensionBehavior: .deliverImmediately)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(dockSidePanelForCheck), name: Notification.Name("local.virtualworkplace.dockSidePanel"), object: stateURL.path, suspensionBehavior: .deliverImmediately)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(openWindow), name: Notification.Name("local.dewdesk.openWindow"), object: stateURL.path)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(peekMenu), name: Notification.Name("local.dewdesk.peekMenu"), object: stateURL.path, suspensionBehavior: .deliverImmediately)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(dockSidePanelForCheck), name: Notification.Name("local.dewdesk.dockSidePanel"), object: stateURL.path, suspensionBehavior: .deliverImmediately)
         // --hidden starts in the menu bar only and leaves the frontmost app alone.
         if !launchHidden { openWindow() }
         // The desktop-background choice survives restarts: an explicit
@@ -336,10 +336,10 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let mainMenu = NSMenu()
         let applicationItem = NSMenuItem()
         let applicationMenu = NSMenu()
-        applicationMenu.addItem(withTitle: "关于 Dewdesk", action: #selector(showAbout), keyEquivalent: "").target = self
+        applicationMenu.addItem(withTitle: "关于 DewDesk", action: #selector(showAbout), keyEquivalent: "").target = self
         applicationMenu.addItem(.separator())
-        applicationMenu.addItem(withTitle: "隐藏 Dewdesk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h").target = NSApp
-        applicationMenu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        applicationMenu.addItem(withTitle: "隐藏 DewDesk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h").target = NSApp
+        applicationMenu.addItem(withTitle: "退出 DewDesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         applicationItem.submenu = applicationMenu
         mainMenu.addItem(applicationItem)
         let editItem = NSMenuItem()
@@ -393,7 +393,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = "Dewdesk"
+        window.title = "DewDesk"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = AppPalette.paper
@@ -411,7 +411,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 10
-        let title = label("Dewdesk", size: 24, weight: .semibold)
+        let title = label("DewDesk", size: 24, weight: .semibold)
         let version = label("DEWDESK  0.11.0", size: 10, weight: .semibold, color: AppPalette.secondary)
         let titleGroup = NSStackView(views: [title, version])
         titleGroup.orientation = .vertical
@@ -433,7 +433,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         header.addArrangedSubview(wallpaperButton)
         header.addArrangedSubview(ActionButton("屏幕场景", symbol: "display.2") { [weak self] in self?.openSceneSettings() })
         let installButton = ActionButton("安装屏保", symbol: "sparkles.tv") { [weak self] in self?.installScreenSaver() }
-        installButton.toolTip = "安装或更新系统屏保，然后在系统设置中选择 VirtualWorkplace"
+        installButton.toolTip = "安装或更新系统屏保，然后在系统设置中选择 DewDesk"
         screenSaverInstallButton = installButton
         header.addArrangedSubview(installButton)
         header.addArrangedSubview(ActionButton("全屏", symbol: "arrow.up.left.and.arrow.down.right") { [weak self] in self?.toggleFullScreen() })
@@ -615,9 +615,9 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "Dewdesk")
+        statusItem.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "DewDesk")
         let menu = NSMenu()
-        sourceMenuTitle = menu.addItem(withTitle: "Dewdesk · Codex 实时", action: nil, keyEquivalent: "")
+        sourceMenuTitle = menu.addItem(withTitle: "DewDesk · Codex 实时", action: nil, keyEquivalent: "")
         let news = menu.addItem(withTitle: "🆕 \(WhatsNew.menuTitle)", action: #selector(openWhatsNew), keyEquivalent: "")
         news.target = self
         news.isHidden = (presentationPreferences().whatsNewSeen ?? 0) >= WhatsNew.revision
@@ -652,7 +652,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         menu.addItem(companionMenus.makeSleepItem())
         if let island { menu.addItem(island.makeMenuItem()) }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 Dewdesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: "退出 DewDesk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         statusItem.menu = menu
     }
 
@@ -953,7 +953,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                          action: { [weak self] in self?.openWindow() }),
             SideMoreItem(id: "news", title: WhatsNew.menuTitle.replacingOccurrences(of: "…", with: ""), subtitle: nil, symbol: "sparkle",
                          action: { [weak self] in self?.openWhatsNew() }),
-            SideMoreItem(id: "quit", title: "退出 Dewdesk", subtitle: nil, symbol: "power", action: { NSApp.terminate(nil) })
+            SideMoreItem(id: "quit", title: "退出 DewDesk", subtitle: nil, symbol: "power", action: { NSApp.terminate(nil) })
         ]
         return items
     }
@@ -1136,7 +1136,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         sourceHint.stringValue = usesLiveSource ? (liveSource?.connectionMessage ?? "正在连接 \(liveAgent)…") : demoHint
         sourceHint.toolTip = sourceHint.stringValue
         sourceFootnote.stringValue = usesLiveSource ? "Codex 与 Claude Code · 只读同步\n关闭窗口后，菜单栏继续运行" : "模拟任务 · 无需联网\n关闭窗口后，菜单栏继续运行"
-        sourceMenuTitle?.title = usesLiveSource ? "Dewdesk · \(liveAgent) 实时" : "Dewdesk · 模拟任务"
+        sourceMenuTitle?.title = usesLiveSource ? "DewDesk · \(liveAgent) 实时" : "DewDesk · 模拟任务"
         if usesLiveSource {
             let total = liveSource?.totalSessionCount ?? snapshot.tasks.count
             taskCount.stringValue = total > snapshot.tasks.count ? "会话  \(snapshot.tasks.count) / \(total) · 显示前六" : "\(liveAgent)  \(total) 个会话"
@@ -1421,7 +1421,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     private func layoutError(_ message: String) -> NSError {
-        NSError(domain: "VirtualWorkplace.Layout", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "DewDesk.Layout", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     private func rebuildTasks(_ tasks: [WorkplaceTask]) {
@@ -1712,7 +1712,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                 switch result {
                 case .success(let installed):
                     alert.messageText = installed.replacedExisting ? "屏保已更新" : "屏保已安装"
-                    alert.informativeText = "接下来在系统设置的「墙纸」中点击「屏幕保护程序」，在「其他」分类选择 VirtualWorkplace（可能需要点「显示全部」）。\n\n主应用保持运行时，屏保会同步工位和任务。系统可能暂存旧版屏保。若仍显示旧画面，先退出并重开系统设置；仍未更新时，请在方便时重新登录或重启 Mac。"
+                    alert.informativeText = "接下来在系统设置的「墙纸」中点击「屏幕保护程序」，在「其他」分类选择 DewDesk（可能需要点「显示全部」）。\n\n主应用保持运行时，屏保会同步工位和任务。系统可能暂存旧版屏保。若仍显示旧画面，先退出并重开系统设置；仍未更新时，请在方便时重新登录或重启 Mac。"
                     alert.addButton(withTitle: "打开屏保设置")
                     alert.addButton(withTitle: "在 Finder 中显示")
                     alert.addButton(withTitle: "完成")
@@ -1741,14 +1741,14 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         let alert = NSAlert()
         alert.messageText = "请手动打开屏保设置"
-        alert.informativeText = "打开「系统设置」→「墙纸」→「屏幕保护程序」，在「其他」分类中选择 VirtualWorkplace。"
+        alert.informativeText = "打开「系统设置」→「墙纸」→「屏幕保护程序」，在「其他」分类中选择 DewDesk。"
         alert.addButton(withTitle: "好")
         alert.beginSheetModal(for: window)
     }
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "Dewdesk 0.11.0"
+        alert.messageText = "DewDesk 0.11.0"
         alert.informativeText = "把任务交给工位里的自己。\n\nCodex、Claude Code 实时任务与模拟演示可切换。\n实时模式只读同步本机与已连接开发机的会话，未知进度不显示百分比。\n支持独立窗口、桌面背景和 macOS 系统屏保。"
         alert.addButton(withTitle: "继续上班")
         alert.runModal()

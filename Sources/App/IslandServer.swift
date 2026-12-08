@@ -89,7 +89,7 @@ final class IslandServer {
     }
 
     private func failure(_ message: String) -> NSError {
-        NSError(domain: "DewdeskIsland", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "DewDeskIsland", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 

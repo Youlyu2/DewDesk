@@ -171,7 +171,7 @@ enum IslandTests {
     }
 
     static func hooksConfig() {
-        let bridge = "/Users/me/Library/Application Support/VirtualWorkplace/Island/bin/dewdesk-bridge"
+        let bridge = "/Users/me/Library/Application Support/DewDesk/Island/bin/dewdesk-bridge"
         let other: [String: Any] = ["type": "command", "command": "/usr/local/bin/other-hook"]
         let settings: [String: Any] = [
             "theme": "dark",
@@ -182,7 +182,7 @@ enum IslandTests {
             ],
         ]
         let before = IslandHooks.status(of: settings, bridge: bridge, source: .claude)
-        expect(before == .init(dewdesk: false, codeIsland: true, staleDewdesk: true), "status before")
+        expect(before == .init(dewdesk: false, codeIsland: true, staleDewDesk: true), "status before")
         let removed = IslandHooks.removing(from: settings, where: IslandHooks.isCodeIsland)
         expect(removed.removed == 2, "two CodeIsland hooks removed")
         let hooks = removed.settings["hooks"] as! [String: Any]
@@ -190,7 +190,7 @@ enum IslandTests {
         expect((hooks["Stop"] as! [[String: Any]]).count == 1, "other Stop hook kept")
         let installed = IslandHooks.installing(into: removed.settings, bridge: bridge, source: .claude)
         let after = IslandHooks.status(of: installed, bridge: bridge, source: .claude)
-        expect(after == .init(dewdesk: true, codeIsland: false, staleDewdesk: false), "installed, old telemetry hook replaced")
+        expect(after == .init(dewdesk: true, codeIsland: false, staleDewDesk: false), "installed, old telemetry hook replaced")
         expect(installed["theme"] as? String == "dark", "unrelated settings kept")
         let commands = IslandHooks.commands(in: installed)
         expect(commands.filter { $0.contains("dewdesk-bridge") }.count == IslandHooks.claudeEvents.count, "one hook per event")
@@ -203,7 +203,7 @@ enum IslandTests {
         let codex = IslandHooks.installing(into: [:], bridge: bridge, source: .codex)
         expect(IslandHooks.status(of: codex, bridge: bridge, source: .codex).dewdesk, "codex install")
         expect(IslandHooks.command(bridge: "/a'b", source: .codex) == "'/a'\\''b' --source codex", "single quotes escaped")
-        let uninstalled = IslandHooks.removing(from: installed, where: IslandHooks.isDewdesk)
+        let uninstalled = IslandHooks.removing(from: installed, where: IslandHooks.isDewDesk)
         expect(!IslandHooks.status(of: uninstalled.settings, bridge: bridge, source: .claude).dewdesk, "removed again")
     }
 
@@ -241,7 +241,7 @@ enum IslandTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// Reads that once froze Dewdesk: a FIFO where a file should be must not block.
+    /// Reads that once froze DewDesk: a FIFO where a file should be must not block.
     static func fileSafety() {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("island-git-\(UUID().uuidString)")

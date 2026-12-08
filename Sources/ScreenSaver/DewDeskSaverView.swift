@@ -3,9 +3,9 @@ import ScreenSaver
 import os
 
 /// A read-only host. Simulation and state persistence belong to the companion app.
-@objc(VirtualWorkplaceSaverView)
-final class VirtualWorkplaceSaverView: ScreenSaverView {
-    private let logger = Logger(subsystem: "com.virtualworkplace.screensaver", category: "lifecycle")
+@objc(DewDeskSaverView)
+final class DewDeskSaverView: ScreenSaverView {
+    private let logger = Logger(subsystem: "com.dewdesk.screensaver", category: "lifecycle")
     private let store = StateStore()
     private let sceneAnimation = SceneAnimation()
     private var lastValidSnapshot = SceneSnapshot.empty()

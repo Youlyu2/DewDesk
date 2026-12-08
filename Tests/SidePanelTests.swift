@@ -155,7 +155,7 @@ enum SidePanelTests {
                "enter adds it there; the next one is guessed again")
         field.stringValue = "随手一件事"
         _ = field.target?.perform(field.action)
-        expect(actions.last == .add(text: "随手一件事", project: nil), "without a project Dewdesk guesses")
+        expect(actions.last == .add(text: "随手一件事", project: nil), "without a project DewDesk guesses")
         panel.say("已加好")
         expect((find("side-message") as NSTextField?)?.stringValue == "已加好" && (find("side-message") as NSTextField?)?.isHidden == false,
                "what happened is said above the input")

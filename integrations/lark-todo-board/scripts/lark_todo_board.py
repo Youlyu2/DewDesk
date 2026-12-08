@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lark chat watcher + Dewdesk（原虚拟工位）「门外待办」board writer.
+"""Lark chat watcher + DewDesk（原虚拟工位）「门外待办」board writer.
 
 Deterministic plumbing only; deciding "is this a todo / is it done?" is the
 judge's job (a Claude agent), never this script's.
@@ -14,7 +14,7 @@ judge's job (a Claude agent), never this script's.
   inbox    show / ack. Messages stay in the inbox until the judge acks the batch
            it was shown, so a lost notification or a crashed judge loses nothing.
   board    list / add / done / log on
-           ~/Library/Application Support/VirtualWorkplace/pending-notes.json,
+           ~/Library/Application Support/DewDesk/pending-notes.json,
            which the app hot-reloads. Only notes whose id starts with `lark-`
            are ever modified or removed; the user's own notes are read-only here.
   context  Read-only recent messages of one chat or thread, for the judge.
@@ -40,7 +40,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-APP_DIR = Path(os.environ.get("VW_APP_DIR", Path.home() / "Library/Application Support/VirtualWorkplace"))
+APP_DIR = Path(os.environ.get("VW_APP_DIR", Path.home() / "Library/Application Support/DewDesk"))
 NOTES = APP_DIR / "pending-notes.json"
 STATE_DIR = APP_DIR / "LarkTodo"
 STATE = STATE_DIR / "state.json"
@@ -50,7 +50,7 @@ STATUS = STATE_DIR / "status.json"
 DAEMON_LOG = STATE_DIR / "daemon.log"
 JUDGE_LOG = STATE_DIR / "judge.log"
 JUDGE_CWD = STATE_DIR / "judge-cwd"
-CONFIG = STATE_DIR / "config.json"   # {"enabled": bool, "model": id}; the Dewdesk app writes this
+CONFIG = STATE_DIR / "config.json"   # {"enabled": bool, "model": id}; the DewDesk app writes this
 
 SCRIPT = Path(__file__).resolve()
 SKILL_DIR = SCRIPT.parent.parent
@@ -1241,7 +1241,7 @@ def main() -> int:
     sv.add_argument("--effort", default="medium")
     sv.set_defaults(fn=cmd_service)
 
-    cf = sub.add_parser("config", help="show or change what the daemon does (also switchable in the Dewdesk app)")
+    cf = sub.add_parser("config", help="show or change what the daemon does (also switchable in the DewDesk app)")
     cf.add_argument("--enabled", choices=["on", "off"])
     cf.add_argument("--model")
     cf.add_argument("--budget", type=int, choices=DAILY_BUDGETS, help="daily judge spend cap in USD; 0 = no cap")

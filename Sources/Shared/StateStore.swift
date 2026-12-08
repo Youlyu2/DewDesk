@@ -23,7 +23,7 @@ struct StateStore {
         } else {
             home = NSHomeDirectory()
         }
-        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/VirtualWorkplace/state.json")
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/DewDesk/state.json")
     }
 
     init(url: URL = StateStore.defaultURL) { self.url = url }

@@ -440,7 +440,7 @@ final class ClaudeSessionScanner {
 /// queue and publishes only changed observations to the main thread.
 final class ClaudeSessionObserver: LiveSessionObserver {
     var onUpdate: ((CodexObservationResult) -> Void)?
-    private let queue = DispatchQueue(label: "virtual-workplace.claude-observer", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.claude-observer", qos: .utility)
     private let lock = NSLock()
     private var timer: DispatchSourceTimer?
     private var generation = 0

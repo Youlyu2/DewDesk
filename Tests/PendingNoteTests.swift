@@ -29,7 +29,7 @@ enum PendingNoteTests {
 
     static func main() throws {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VirtualWorkplace-PendingNoteTests-\(UUID().uuidString)")
+            .appendingPathComponent("DewDesk-PendingNoteTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("notes/pending-notes.json")
         let store = PendingNoteStore(url: url)

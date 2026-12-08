@@ -173,7 +173,7 @@ final class ClaudeReplyScanner {
     }
 
     /// The folders recent, unarchived conversations work in, busiest first.
-    /// This is how Dewdesk learns where the person's projects are.
+    /// This is how DewDesk learns where the person's projects are.
     func workingFolders(at now: Date = Date(), within: TimeInterval = 30 * 86_400) -> [String] {
         _ = scan(at: now)
         var counts: [String: Int] = [:]
@@ -235,7 +235,7 @@ struct ReplyGreeter {
     }
 }
 
-/// Which items the person asked Dewdesk to stop listing. Kept in Dewdesk's own
+/// Which items the person asked DewDesk to stop listing. Kept in DewDesk's own
 /// folder: nothing about the conversation itself changes, and its next turn
 /// brings it back.
 struct ReplyDismissals {
@@ -287,7 +287,7 @@ struct ReplyDismissals {
 /// Rescans every few seconds on a utility queue and publishes only changes.
 final class ClaudeReplyObserver {
     var onUpdate: (([ReplyItem]?) -> Void)?
-    private let queue = DispatchQueue(label: "virtual-workplace.claude-replies", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.claude-replies", qos: .utility)
     private let lock = NSLock()
     private var timer: DispatchSourceTimer?
     private var generation = 0

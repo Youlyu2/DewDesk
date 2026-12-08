@@ -20,7 +20,7 @@ hook 事件输入可能包含工具结果或最终回复，但这些正文不持
 
 ## 待回复清单读取什么
 
-刘海岛接入后，Claude Code / Codex 的 hooks 通过本机 Unix socket（仅本用户可连）把事件交给 Dewdesk。会话标题、状态、工具名、命令或文件路径摘要、最后一条提示词和回复只保存在内存里；工具输出在发送前就被删掉。只有你在卡片上点了按钮，或工具在你设的自动批准列表里，Dewdesk 才会代你允许、拒绝或回答。接入前完整备份 `~/.claude/settings.json` 和 `~/.codex/hooks.json` 到 `Island/backups/`，这些备份可能含私密设置，不应上传。[刘海岛说明](ISLAND.md)。
+刘海岛接入后，Claude Code / Codex 的 hooks 通过本机 Unix socket（仅本用户可连）把事件交给 DewDesk。会话标题、状态、工具名、命令或文件路径摘要、最后一条提示词和回复只保存在内存里；工具输出在发送前就被删掉。只有你在卡片上点了按钮，或工具在你设的自动批准列表里，DewDesk 才会代你允许、拒绝或回答。接入前完整备份 `~/.claude/settings.json` 和 `~/.codex/hooks.json` 到 `Island/backups/`，这些备份可能含私密设置，不应上传。[刘海岛说明](ISLAND.md)。
 
 选择「Claude 实时任务」时，应用每 3 秒只读地查看 Claude 桌面版的会话记录（`~/Library/Application Support/Claude/claude-code-sessions/` 下的 `local_*.json`）和 Claude Code 的进程登记（`~/.claude/sessions/`），从中取出：会话标识、标题、是否归档、上一轮何时结束、你上次何时打开它，以及 Claude 自己为上一轮写的小结和它问你的那句话（各自截到 240 字）。不读取对话正文、提示词、工具输入输出或凭据，不向这两个目录写任何东西。
 
@@ -38,7 +38,7 @@ hook 事件输入可能包含工具结果或最终回复，但这些正文不持
 
 ## 本机保存什么
 
-数据位于当前用户的 `~/Library/Application Support/VirtualWorkplace/`：
+数据位于当前用户的 `~/Library/Application Support/DewDesk/`：
 
 | 文件或目录 | 内容 |
 | --- | --- |
@@ -50,7 +50,7 @@ hook 事件输入可能包含工具结果或最终回复，但这些正文不持
 | `ClaudeCode/sessions/` | 本机 Claude Code 的有界逐会话状态，最多128条、每条64KiB |
 | `ClaudeCode/backups/` | 接入或移除前的 Claude 设置原始备份，仅留在本机 |
 | `reply-dismissed.json` | 你在待回复清单里忽略的会话标识和对应的那一轮，最多512条 |
-| `project-board.json` | 你选的统筹会话、在 Dewdesk 里归档的会话、刚从项目里开始的任务，以及哪些待办被自动归过方向 |
+| `project-board.json` | 你选的统筹会话、在 DewDesk 里归档的会话、刚从项目里开始的任务，以及哪些待办被自动归过方向 |
 | `machines.json` | 你添加的开发机名称、SSH 目标和「自动拉起」开关，最多12台 |
 | `projects.json` | 可选，手写的项目根目录列表 |
 | `Backups/` | 更新应用或屏保前保留的旧安装包 |

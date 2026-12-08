@@ -200,7 +200,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         rows.layoutSubtreeIfNeeded()
         root.layoutSubtreeIfNeeded()
         guard let image = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
-            throw NSError(domain: "VirtualWorkplace.PendingNotes", code: 1,
+            throw NSError(domain: "DewDesk.PendingNotes", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "无法创建门外便签预览"])
         }
         root.cacheDisplay(in: root.bounds, to: image)

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Resources/AppIcon/icon-source.png" alt="Dewdesk 像素图标" width="96">
+  <img src="Resources/AppIcon/icon-source.png" alt="DewDesk 像素图标" width="96">
 </p>
 
-<h1 align="center">Dewdesk</h1>
+<h1 align="center">DewDesk</h1>
 
 <p align="center"><strong>任务开工，小人上班。窗外晴雨，慢慢轮换。</strong></p>
 
@@ -22,7 +22,7 @@
 
 <a id="preview"></a>
 
-![Dewdesk 动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
+![DewDesk 动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
 
 <p align="center"><sub>源码版本 0.11.0 原型 · 以下展示均使用模拟会话和示例便签。</sub></p>
 
@@ -131,10 +131,10 @@ Codex 延续本机与桌面已经连接的开发机会话；Claude Code 通过�
 <summary><strong>从源码构建并打开应用</strong></summary>
 
 ```sh
-git clone https://github.com/Youlyu2/virtual-workplace.git
-cd virtual-workplace
+git clone https://github.com/Youlyu2/DewDesk.git
+cd DewDesk
 ./scripts/build.sh
-open build/Dewdesk.app
+open build/DewDesk.app
 ```
 
 尚未安装命令行工具时，先运行 `xcode-select --install`，按系统提示完成安装。
@@ -150,10 +150,10 @@ open build/Dewdesk.app
 
 ```sh
 ./scripts/install.sh
-open "$HOME/Applications/Dewdesk.app"
+open "$HOME/Applications/DewDesk.app"
 ```
 
-也可以打开构建出的 App，点击「安装屏保」。在系统设置的「墙纸 → 屏幕保护程序 → 其他」中选择 **VirtualWorkplace**，必要时展开「显示全部」。
+也可以打开构建出的 App，点击「安装屏保」。在系统设置的「墙纸 → 屏幕保护程序 → 其他」中选择 **DewDesk**，必要时展开「显示全部」。
 
 每块显示器的背景在应用「屏幕场景」中配置。更新后若仍显示旧画面，系统可能保留了旧屏保宿主；安装文件更新不等于运行版本已刷新，详见[屏保诊断说明](docs/SCREENSAVER.md)。设置里的小缩略图固定显示房间，访客显示在户外场景。
 
@@ -189,7 +189,7 @@ open "$HOME/Applications/Dewdesk.app"
 ./scripts/uninstall.sh
 ```
 
-如已接入 Claude Code，先在应用菜单移除接入，或执行 `python3 scripts/workplace-claude.py uninstall`，再卸载应用。卸载保留 `~/Library/Application Support/VirtualWorkplace/` 中的待办、配置和备份。
+如已接入 Claude Code，先在应用菜单移除接入，或执行 `python3 scripts/workplace-claude.py uninstall`，再卸载应用。卸载保留 `~/Library/Application Support/DewDesk/` 中的待办、配置和备份。
 
 </details>
 
@@ -201,7 +201,7 @@ open "$HOME/Applications/Dewdesk.app"
 
 **会话标题、可见进展和便签会显示在桌面与屏保里。** 本机数据与共享快照是明文文件，使用时请按所处环境决定展示什么。读取范围与数据路径见[隐私说明](docs/PRIVACY.md)。
 
-Codex 实时接入目前是**实验性的桌面内部 IPC 兼容层**，不是官方稳定 hook，桌面更新后可能需要适配。新版 Codex 桌面（2026 年 12 月起）已去掉这层 IPC，此时 Dewdesk 自动改为只读读取 Codex 的会话日志：能看到在跑和刚做完，但看不到「等你确认」。远端会话沿用 Codex 桌面已有连接；独立 CLI 会话和任意云端作业不在当前范围。详细原理见[Codex 接入说明](docs/CODEX.md)。
+Codex 实时接入目前是**实验性的桌面内部 IPC 兼容层**，不是官方稳定 hook，桌面更新后可能需要适配。新版 Codex 桌面（2026 年 12 月起）已去掉这层 IPC，此时 DewDesk 自动改为只读读取 Codex 的会话日志：能看到在跑和刚做完，但看不到「等你确认」。远端会话沿用 Codex 桌面已有连接；独立 CLI 会话和任意云端作业不在当前范围。详细原理见[Codex 接入说明](docs/CODEX.md)。
 
 Claude hooks 只持久化简短标题、状态、工具名与时间；标题可能来自指令首行，因此仍可能带有任务内容。完整对话、工具参数与输出、思考正文和表单答案不写入记录。安装器保留其他工具设置，不解除 hooks 禁用策略；屏保只读共享快照，不运行 hooks 或模型。[Claude Code 数据范围](docs/CLAUDE_CODE.md)。
 

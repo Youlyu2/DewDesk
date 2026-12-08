@@ -12,18 +12,18 @@ struct ScreenSaverInstallerTests {
         let temporary = fm.temporaryDirectory.appendingPathComponent("WorkplaceInstallerTests-\(UUID().uuidString)")
         try fm.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: temporary) }
-        let app = temporary.appendingPathComponent("Dewdesk.app")
+        let app = temporary.appendingPathComponent("DewDesk.app")
         let library = temporary.appendingPathComponent("Library")
-        let embedded = app.appendingPathComponent("Contents/Resources/VirtualWorkplace.saver")
+        let embedded = app.appendingPathComponent("Contents/Resources/DewDesk.saver")
         func makeBundle(_ url: URL, version: String, identifier: String = ScreenSaverInstaller.bundleIdentifier) throws {
             try fm.createDirectory(at: url.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
             try fm.createDirectory(at: url.appendingPathComponent("Contents/Resources/Room"), withIntermediateDirectories: true)
             let metadata = ["CFBundleIdentifier": identifier, "CFBundlePackageType": "BNDL",
-                            "NSPrincipalClass": "VirtualWorkplaceSaverView", "CFBundleExecutable": "VirtualWorkplace",
+                            "NSPrincipalClass": "DewDeskSaverView", "CFBundleExecutable": "DewDesk",
                             "CFBundleShortVersionString": version]
             try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
                 .write(to: url.appendingPathComponent("Contents/Info.plist"))
-            for path in ["Contents/MacOS/VirtualWorkplace", "Contents/Resources/Room/cabin-background.png", "Contents/Resources/Room/employee-kit.png"] {
+            for path in ["Contents/MacOS/DewDesk", "Contents/Resources/Room/cabin-background.png", "Contents/Resources/Room/employee-kit.png"] {
                 try Data(version.utf8).write(to: url.appendingPathComponent(path))
             }
         }
@@ -35,20 +35,20 @@ struct ScreenSaverInstallerTests {
         do { _ = try installer.install(); fatalError("missing payload accepted") }
         catch { check(error is ScreenSaverInstaller.InstallationError, "missing payload is actionable") }
         try makeBundle(embedded, version: "new")
-        try makeBundle(temporary.appendingPathComponent("VirtualWorkplace.saver"), version: "old")
+        try makeBundle(temporary.appendingPathComponent("DewDesk.saver"), version: "old")
         let installed = try installer.install()
         check(!installed.replacedExisting, "fresh install reported")
         check(installed.version == "new", "embedded payload preferred to stale sibling")
         check(try versionAt(installed.destination) == "new", "correct installed version")
-        check(installed.destination.path == library.appendingPathComponent("Screen Savers/VirtualWorkplace.saver").path, "only user library target")
+        check(installed.destination.path == library.appendingPathComponent("Screen Savers/DewDesk.saver").path, "only user library target")
         try fm.removeItem(at: embedded)
         try makeBundle(embedded, version: "newer")
         let updated = try installer.install()
         check(updated.replacedExisting, "existing install updates")
         check(try versionAt(updated.destination) == "newer", "updated version installed")
-        let backups = try fm.contentsOfDirectory(at: library.appendingPathComponent("Application Support/VirtualWorkplace/Backups"), includingPropertiesForKeys: nil)
+        let backups = try fm.contentsOfDirectory(at: library.appendingPathComponent("Application Support/DewDesk/Backups"), includingPropertiesForKeys: nil)
         check(backups.count == 1, "one previous bundle retained")
-        check(try versionAt(backups[0].appendingPathComponent("VirtualWorkplace.saver")) == "new", "backup preserves previous version")
+        check(try versionAt(backups[0].appendingPathComponent("DewDesk.saver")) == "new", "backup preserves previous version")
         let rejected = ScreenSaverInstaller(applicationURL: app, userLibraryURL: library, verifySignature: { _ in
             throw ScreenSaverInstaller.InstallationError.signature("fixture")
         })
@@ -63,7 +63,7 @@ struct ScreenSaverInstallerTests {
         check(verifications == 3, "source, stage and installed signature checked")
         check(try versionAt(updated.destination) == "newer", "final validation failure restores old installation")
         let files = try fm.contentsOfDirectory(atPath: updated.destination.deletingLastPathComponent().path)
-        check(!files.contains(where: { $0.hasPrefix(".VirtualWorkplace-") }), "staging bundle cleaned")
+        check(!files.contains(where: { $0.hasPrefix(".DewDesk-") }), "staging bundle cleaned")
         try fm.removeItem(at: updated.destination)
         try makeBundle(updated.destination, version: "other", identifier: "example.other")
         do { _ = try installer.install(); fatalError("other bundle replaced") } catch { }

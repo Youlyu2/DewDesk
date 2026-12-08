@@ -5,7 +5,7 @@
 ## 本地开发
 
 - Apple Silicon Mac、macOS 26、Apple Command Line Tools。
-- 执行 `./scripts/build.sh` 后打开 `build/Dewdesk.app`。
+- 执行 `./scripts/build.sh` 后打开 `build/DewDesk.app`。
 - 使用「模拟」或 `--render` 示例数据验证画面，无需运行真实 Codex 任务。
 - 核心检查：`./scripts/test.sh`、`./scripts/test-pending-notes.sh`、`./scripts/test-pending-inbox.sh`、`./scripts/test-world-settings.sh`。
 - 只运行与修改有关的其他检查；真实系统屏保、锁屏和多显示器应单独记录验收范围。

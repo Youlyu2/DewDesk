@@ -2,9 +2,23 @@ import AppKit
 import ImageIO
 
 @main
-enum VirtualWorkplaceMain {
+enum DewDeskMain {
     static var delegate: WorkplaceAppDelegate?
     static var writerLock: StateWriterLock?
+
+    /// Moves …/Application Support/VirtualWorkplace to …/DewDesk (leaving a link at the old path).
+    static func migrateLegacyData() {
+        do {
+            switch try AppPaths.migrateLegacyFolder() {
+            case .nothingToDo: break
+            case .moved: NSLog("DewDesk: moved the data folder from VirtualWorkplace to DewDesk")
+            case .merged(let left):
+                if !left.isEmpty { NSLog("DewDesk: kept in the old data folder because DewDesk already has them: \(left)") }
+            }
+        } catch {
+            NSLog("DewDesk: could not move the old data folder: \(error.localizedDescription)")
+        }
+    }
 
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -30,11 +44,12 @@ enum VirtualWorkplaceMain {
             return
         }
         if arguments.contains("--island-install-hooks") || arguments.contains("--island-remove-hooks") {
+            migrateLegacyData()
             // 刘海岛 hooks for Claude Code / Codex, without the menu (backs up first).
             let island = IslandController(stateDirectory: StateStore.defaultURL.deletingLastPathComponent())
             if arguments.contains("--island-remove-hooks") { island.removeHooks() } else { island.installHooks(confirm: false) }
             let report = island.hookReport()
-            print("claude: dewdesk=\(report.claude.dewdesk) codeIsland=\(report.claude.codeIsland) stale=\(report.claude.staleDewdesk)")
+            print("claude: dewdesk=\(report.claude.dewdesk) codeIsland=\(report.claude.codeIsland) stale=\(report.claude.staleDewDesk)")
             print("codex: present=\(report.codexPresent) dewdesk=\(report.codex.dewdesk) codeIsland=\(report.codex.codeIsland)")
             print("bridge: \(island.bridgeURL.path)")
             return
@@ -54,6 +69,9 @@ enum VirtualWorkplaceMain {
                let text = String(data: data, encoding: .utf8) { print(text) }
             return
         }
+        // The data folder moved from …/VirtualWorkplace to …/DewDesk with the rename.
+        if value(after: "--state-path", in: arguments) == nil,
+           ProcessInfo.processInfo.environment["WORKPLACE_STATE_PATH"] == nil { migrateLegacyData() }
         let stateURL = (value(after: "--state-path", in: arguments).map { URL(fileURLWithPath: $0) }
                         ?? StateStore.defaultURL).standardizedFileURL.resolvingSymlinksInPath()
         do {
@@ -66,7 +84,7 @@ enum VirtualWorkplaceMain {
                     .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier })?
                     .activate(options: [.activateAllWindows])
             }
-            DistributedNotificationCenter.default().postNotificationName(Notification.Name("local.virtualworkplace.openWindow"), object: stateURL.path, userInfo: nil, deliverImmediately: true)
+            DistributedNotificationCenter.default().postNotificationName(Notification.Name("local.dewdesk.openWindow"), object: stateURL.path, userInfo: nil, deliverImmediately: true)
             print("An existing virtual workplace already owns this state file: \(stateURL.path)")
             return
         } catch {
@@ -77,7 +95,7 @@ enum VirtualWorkplaceMain {
             return
         }
         application.setActivationPolicy(.regular)
-        if let iconURL = Bundle.main.url(forResource: "VirtualWorkplace", withExtension: "icns"),
+        if let iconURL = Bundle.main.url(forResource: "DewDesk", withExtension: "icns"),
            let icon = NSImage(contentsOf: iconURL) {
             application.applicationIconImage = icon
         }

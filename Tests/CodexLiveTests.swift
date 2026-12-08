@@ -216,7 +216,7 @@ struct CodexLiveTests {
                && multiHost.snapshot.tasks[0].slot == localSlot && multiHost.snapshot.isOnline,
                "a disconnected remote subscription cannot freeze or move local work")
 
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualWorkplace-live-tests-\(UUID().uuidString)")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DewDesk-live-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StateStore(url: directory.appendingPathComponent("state.json"))
         try store.write(many.snapshot)

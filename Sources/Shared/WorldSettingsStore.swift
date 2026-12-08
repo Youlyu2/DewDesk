@@ -9,7 +9,7 @@ struct WorldSettingsStore {
         let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) }
             ?? NSHomeDirectory()
         return URL(fileURLWithPath: home)
-            .appendingPathComponent("Library/Application Support/VirtualWorkplace/world-settings.json")
+            .appendingPathComponent("Library/Application Support/DewDesk/world-settings.json")
     }
 
     init(url: URL = WorldSettingsStore.defaultURL) { self.url = url }

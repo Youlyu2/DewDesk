@@ -79,11 +79,11 @@ enum ProjectBoardTests {
         expect(projects[1].coordinator?.id == "local_task" && projects[1].entries.map(\.id).contains("local_coord"),
                "the person can pick another coordinator")
         expect(projects[0].entries.contains { $0.id == "local_fresh" } && !(projects.last?.entries.contains { $0.id == "local_fresh" } ?? false),
-               "a conversation filed in Dewdesk joins that project")
-        // Filed only in Dewdesk: flagged, offered for syncing, and forgotten once the sidebar has it.
+               "a conversation filed in DewDesk joins that project")
+        // Filed only in DewDesk: flagged, offered for syncing, and forgotten once the sidebar has it.
         let filedHere = projects[0].entries.first { $0.id == "local_fresh" }!
-        expect(filedHere.onlyInDewdesk && projects[0].unsynced.map(\.id) == ["local_fresh"] && projects[1].unsynced.isEmpty,
-               "a conversation filed in Dewdesk is marked until the Claude sidebar shows it there")
+        expect(filedHere.onlyInDewDesk && projects[0].unsynced.map(\.id) == ["local_fresh"] && projects[1].unsynced.isEmpty,
+               "a conversation filed in DewDesk is marked until the Claude sidebar shows it there")
         let sync = ProjectBoard.sidebarSyncLink(for: projects[0], sessions: projects[0].unsynced)!
         let syncPrompt = URLComponents(url: sync, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "q" }!.value!
         expect(sync.path == "/new" && syncPrompt.contains("move_sessions") && syncPrompt.contains("local_fresh") && syncPrompt.contains(launch)

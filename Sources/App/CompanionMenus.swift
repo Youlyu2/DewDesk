@@ -46,7 +46,7 @@ final class KeepAwake {
             // Idle *system* sleep only: the display may still sleep, and
             // closing the lid still sleeps the Mac.
             let result = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
-                IOPMAssertionLevel(kIOPMAssertionLevelOn), "Dewdesk 保持唤醒" as CFString, &id)
+                IOPMAssertionLevel(kIOPMAssertionLevelOn), "DewDesk 保持唤醒" as CFString, &id)
             if result == kIOReturnSuccess { assertion = id }
         } else if !wanted {
             release()
@@ -401,7 +401,7 @@ final class CompanionMenus: NSObject, NSMenuDelegate {
             item.isEnabled = keepAwake.mode != .always
         }
         menu.addItem(.separator())
-        info(keepAwake.isHolding ? "Dewdesk 正在让电脑保持唤醒" : "Dewdesk 没有阻止电脑睡眠", in: menu)
+        info(keepAwake.isHolding ? "DewDesk 正在让电脑保持唤醒" : "DewDesk 没有阻止电脑睡眠", in: menu)
         let others = KeepAwake.otherHolders()
         if !others.isEmpty {
             info("其他正在阻止睡眠的：" + others.prefix(4).joined(separator: "、"), in: menu)

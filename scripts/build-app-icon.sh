@@ -4,7 +4,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT_PATH="$PROJECT_DIR/scripts/build-app-icon.sh"
 SOURCE="$PROJECT_DIR/Resources/AppIcon/icon-source.png"
-ICON="$PROJECT_DIR/Resources/AppIcon/VirtualWorkplace.icns"
+ICON="$PROJECT_DIR/Resources/AppIcon/DewDesk.icns"
 BUILD_DIR="$PROJECT_DIR/build"
 CACHE="$BUILD_DIR/app-icon.sha256"
 
@@ -27,7 +27,7 @@ fi
 
 WORK_DIR="$(mktemp -d "$BUILD_DIR/app-icon.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-ICONSET="$WORK_DIR/VirtualWorkplace.iconset"
+ICONSET="$WORK_DIR/DewDesk.iconset"
 mkdir -p "$ICONSET"
 for POINTS in 16 32 128 256 512; do
     sips -s format png -z "$POINTS" "$POINTS" "$SOURCE" \
@@ -36,7 +36,7 @@ for POINTS in 16 32 128 256 512; do
     sips -s format png -z "$PIXELS" "$PIXELS" "$SOURCE" \
         --out "$ICONSET/icon_${POINTS}x${POINTS}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$WORK_DIR/VirtualWorkplace.icns"
-mv "$WORK_DIR/VirtualWorkplace.icns" "$ICON"
+iconutil -c icns "$ICONSET" -o "$WORK_DIR/DewDesk.icns"
+mv "$WORK_DIR/DewDesk.icns" "$ICON"
 printf '%s\n' "$FINGERPRINT" > "$CACHE"
 echo "Built app icon: $ICON"

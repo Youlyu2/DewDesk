@@ -86,7 +86,7 @@ enum ProjectSyncTests {
                && !ProjectDiscovery.isPrivacyProtected(home + "/Documents/projects") && !ProjectDiscovery.isPrivacyProtected(home + "/DownloadsX"),
                "folders behind a macOS privacy prompt are recognised, and only those")
         expect(ProjectDiscovery.checkouts(under: [home + "/Downloads", home + "/Desktop"]).isEmpty,
-               "they are never scanned, so Dewdesk never asks for them")
+               "they are never scanned, so DewDesk never asks for them")
         let shared = ProjectDiscovery.repository(of: found[0].path)
         expect(shared != nil && shared == ProjectDiscovery.repository(of: found[1].path) && shared == ProjectDiscovery.repository(of: found[3].path)
                && ProjectDiscovery.repository(of: found[2].path) != shared, "worktrees are grouped with their repository without running git")

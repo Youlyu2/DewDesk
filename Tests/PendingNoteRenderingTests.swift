@@ -6,7 +6,7 @@ import Darwin
     private static var checks = 0
     private static let date = Date(timeIntervalSince1970: 1_793_811_600)
     private static let nativeSize = CGSize(width: 1672, height: 941)
-    private static let texts = ["把 Dewdesk 的屏保入口整理一下", "回顾开发机上昨天的 Codex 任务",
+    private static let texts = ["把 DewDesk 的屏保入口整理一下", "回顾开发机上昨天的 Codex 任务",
         "确认新版图标与双屏风景的衔接", "午休后整理会议里的三项后续工作",
         "给猫咪的散步动作再留一点停顿", "核对长任务的状态与等待确认提示",
         "写下周计划\n把项目文档整理给团队", "📌 这是一条比较长的待办说明，用来确认摘要会正确换行并省略，完整内容仍然保存在待办面板。"]

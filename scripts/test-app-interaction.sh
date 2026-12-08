@@ -6,7 +6,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 scripts/build.sh >/dev/null
-BIN="$PROJECT_DIR/build/Dewdesk.app/Contents/MacOS/VirtualWorkplace"
+BIN="$PROJECT_DIR/build/DewDesk.app/Contents/MacOS/DewDesk"
 FIX="$(mktemp -d)"
 trap 'rm -rf "$FIX"' EXIT
 FIX="$(cd "$FIX" && pwd -P)"

@@ -34,7 +34,7 @@ python3 scripts/workplace-agent.py status
 python3 scripts/workplace-agent.py mode automatic
 ```
 
-CLI 默认使用 `~/Library/Application Support/VirtualWorkplace`。独立测试或自定义应用状态目录需要把 `--state-dir` 放在子命令前：
+CLI 默认使用 `~/Library/Application Support/DewDesk`。独立测试或自定义应用状态目录需要把 `--state-dir` 放在子命令前：
 
 ```sh
 python3 scripts/workplace-agent.py --state-dir /absolute/test-directory status

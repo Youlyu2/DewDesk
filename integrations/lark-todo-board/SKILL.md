@@ -1,16 +1,16 @@
 ---
 name: lark-todo-board
-description: 常驻监视我的飞书（Lark）聊天，把别人交给我的事、我答应别人的事实时写进 Dewdesk（原名「虚拟工位」）的门外待办画板（门外访客），事情办完后自动让访客离开。用户说"监视飞书""盯着我的 lark 消息""把飞书待办同步到 Dewdesk/虚拟工位/门外待办/todo 画板""开始/停止飞书待办监听""飞书监听状态/最近判断了什么"时使用。
+description: 常驻监视我的飞书（Lark）聊天，把别人交给我的事、我答应别人的事实时写进 DewDesk（原名「虚拟工位」）的门外待办画板（门外访客），事情办完后自动让访客离开。用户说"监视飞书""盯着我的 lark 消息""把飞书待办同步到 DewDesk/虚拟工位/门外待办/todo 画板""开始/停止飞书待办监听""飞书监听状态/最近判断了什么"时使用。
 ---
 
-# 飞书 → Dewdesk 待办画板
+# 飞书 → DewDesk 待办画板
 
-一个 macOS 常驻后台服务每 3 分钟用**用户身份**增量拉一次飞书消息，把候选消息放进收件箱；收件箱非空时启动一次沙箱里的无界面 Claude（判断员）来增删 Dewdesk（原名「虚拟工位」）的门外待办。它不依赖任何会话，重启电脑后自动恢复。
+一个 macOS 常驻后台服务每 3 分钟用**用户身份**增量拉一次飞书消息，把候选消息放进收件箱；收件箱非空时启动一次沙箱里的无界面 Claude（判断员）来增删 DewDesk（原名「虚拟工位」）的门外待办。它不依赖任何会话，重启电脑后自动恢复。
 
 - 脚本：`~/.claude/skills/lark-todo-board/scripts/lark_todo_board.py`（下文记作 `$S`，调用时写 `python3 <完整路径>`）
 - 判断规则：`~/.claude/skills/lark-todo-board/judge-prompt.md`。这是唯一的规则来源，后台判断员和会话里的你都按它来。
-- 画板文件：`~/Library/Application Support/VirtualWorkplace/pending-notes.json`，App 每秒热加载。
-- 状态和日志：`~/Library/Application Support/VirtualWorkplace/LarkTodo/`
+- 画板文件：`~/Library/Application Support/DewDesk/pending-notes.json`，App 每秒热加载。
+- 状态和日志：`~/Library/Application Support/DewDesk/LarkTodo/`
   - `state.json`：checkpoint、收件箱、已处理消息、待办元数据、操作记录、静音群
   - `status.json`：服务心跳、最近一次拉取和判断
   - `judge.log`：每次判断的小结、用的模型、是否有越权尝试
@@ -35,18 +35,18 @@ description: 常驻监视我的飞书（Lark）聊天，把别人交给我的事
 | 开通文档评论监听 | 见下面「文档评论」 |
 | 换轮询间隔 | `$S service install --interval <秒>`（重装即生效） |
 | 手动加 / 销一条飞书待办 | `$S board add …` / `$S board done …`，格式见 `judge-prompt.md` |
-| 把飞书待办归到某个项目（Claude 侧边栏分组） | `$S board add --id <id> --text … --project "<项目名>"`；手写的在 Dewdesk「项目」面板里点「归到…」 |
+| 把飞书待办归到某个项目（Claude 侧边栏分组） | `$S board add --id <id> --text … --project "<项目名>"`；手写的在 DewDesk「项目」面板里点「归到…」 |
 | 调某条飞书待办的优先级 | `$S board priority --id <id> --level <p0\|p1\|p2>`；手写便签在 App 的待办面板里点「优先级」按钮 |
 
 `service status` 的看法：`running: true` 且 `status.last_poll` 是几分钟内的时间，就是正常。`last_poll_error` 里有 auth / token / scope 字样时，告诉用户运行 `lark-cli auth login` 重新授权。`last_judge.ok` 为 false 时看 `judge.log`：常见原因是 `claude` 未登录（让用户在终端跑一次 `claude` 登录）。`recent_actions` 是最近的画板操作。
 
 汇报时用一两行说清楚，不要贴原始 JSON。
 
-## 开关和模型也能在 Dewdesk 里切
+## 开关和模型也能在 DewDesk 里切
 
-Dewdesk 菜单栏图标和「显示」菜单里有「飞书待办监听」子菜单：显示服务状态和最近一次判断小结，可以勾选「监听飞书消息」暂停 / 恢复，在「判断模型」里切换模型。App 不运行服务，只写 `LarkTodo/config.json`（`enabled`、`model`），服务每 5 秒看一次这个文件。菜单里的模型列表来自脚本的 `JUDGE_MODELS`，要增减选项改那里。
+DewDesk 菜单栏图标和「显示」菜单里有「飞书待办监听」子菜单：显示服务状态和最近一次判断小结，可以勾选「监听飞书消息」暂停 / 恢复，在「判断模型」里切换模型。App 不运行服务，只写 `LarkTodo/config.json`（`enabled`、`model`），服务每 5 秒看一次这个文件。菜单里的模型列表来自脚本的 `JUDGE_MODELS`，要增减选项改那里。
 
-同一个位置还有「电脑休眠」子菜单（跟随系统 / 接电源时保持唤醒 / 始终保持唤醒），这是 Dewdesk 自己的保持唤醒开关，和监听服务无关。电脑睡眠时服务不拉消息，醒来后自动回补。
+同一个位置还有「电脑休眠」子菜单（跟随系统 / 接电源时保持唤醒 / 始终保持唤醒），这是 DewDesk 自己的保持唤醒开关，和监听服务无关。电脑睡眠时服务不拉消息，醒来后自动回补。
 
 ## 排队顺序：优先级和讨论热度
 
@@ -109,8 +109,8 @@ Dewdesk 菜单栏图标和「显示」菜单里有「飞书待办监听」子菜
 
 - `lark-cli auth status` 显示 user 身份 ready，且有 `search:message`、`im:message:readonly`。
 - `claude` 命令行已登录（`claude auth status`）。
-- Dewdesk App（`~/Applications/Dewdesk.app`）需要包含门外待办热加载（`PendingNoteInbox.reloadIfChanged`）和无上限访客（`PendingNote.visitorVariants`）。旧版只在启动时读文件，超过 8 条还会报读取错误。
+- DewDesk App（`~/Applications/DewDesk.app`）需要包含门外待办热加载（`PendingNoteInbox.reloadIfChanged`）和无上限访客（`PendingNote.visitorVariants`）。旧版只在启动时读文件，超过 8 条还会报读取错误。
 
 ## 源码在哪
 
-这个目录是部署副本。源码在 Dewdesk 仓库的 `integrations/lark-todo-board/`，改动在那里做，然后运行仓库里的 `integrations/lark-todo-board/install.sh` 同步到这里并重启服务。直接改这里的文件，下次同步会被覆盖。
+这个目录是部署副本。源码在 DewDesk 仓库的 `integrations/lark-todo-board/`，改动在那里做，然后运行仓库里的 `integrations/lark-todo-board/install.sh` 同步到这里并重启服务。直接改这里的文件，下次同步会被覆盖。

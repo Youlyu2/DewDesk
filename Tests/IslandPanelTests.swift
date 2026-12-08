@@ -2,7 +2,7 @@ import AppKit
 
 /// Puts a real approval card on screen, finds the green 允许 button in a
 /// capture of the panel, and clicks it with window events: the click must
-/// reach the card's decision handler without Dewdesk being active.
+/// reach the card's decision handler without DewDesk being active.
 @main
 enum IslandPanelTests {
     static var checks = 0

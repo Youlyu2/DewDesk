@@ -2,7 +2,7 @@
 
 项目提供独立主应用和真正的 `.saver` 屏保，两者使用同一个原生场景渲染器。目标为 macOS 26、Apple Silicon。本仓库发布源码，本地构建使用 ad-hoc 签名；自行构建不需要付费开发者账号。
 
-当前使用全屏像素小屋与原生实时信息图层。系统设置里通常显示文件名“VirtualWorkplace”，位于“Other”分类，可能需要点“Show All”。验证范围见 [验证说明](VALIDATION.md)。系统设置可能缓存已加载插件；安装文件更新不代表实际运行的宿主已重新加载，排查见文末。
+当前使用全屏像素小屋与原生实时信息图层。系统设置里通常显示文件名“DewDesk”，位于“Other”分类，可能需要点“Show All”。验证范围见 [验证说明](VALIDATION.md)。系统设置可能缓存已加载插件；安装文件更新不代表实际运行的宿主已重新加载，排查见文末。
 
 在主应用「屏幕场景 → 系统屏保」单独设置每块屏幕。桌面默认各屏都显示房间；屏保默认主屏房间、其他屏幕窗外，并保留相邻场景的边缘衔接。天气与昼夜共用。屏保直接读取快照里的 `world.screenSaverDisplayScenes`，桌面配置独立。小尺寸系统设置缩略图固定显示房间；门外访客只出现在户外背景，不能用房间缩略图验收访客。
 
@@ -12,16 +12,16 @@
 ./scripts/build.sh
 ./scripts/test.sh
 ./scripts/install.sh
-open "$HOME/Applications/Dewdesk.app"
+open "$HOME/Applications/DewDesk.app"
 ```
 
-屏保安装到当前用户的 `Library/Screen Savers/VirtualWorkplace.saver`，无需管理员权限。已有同 bundle ID 的包会备份到 `Library/Application Support/VirtualWorkplace/Backups`；遇到同名但不同 ID 的包会停止，不覆盖其他程序。
+屏保安装到当前用户的 `Library/Screen Savers/DewDesk.saver`，无需管理员权限。已有同 bundle ID 的包会备份到 `Library/Application Support/DewDesk/Backups`；遇到同名但不同 ID 的包会停止，不覆盖其他程序。
 
 应用的「安装屏保」按钮现在会实际安装或更新用户级屏保，并校验 bundle 信息、关键资源与签名。已有本项目屏保会备份；失败会保留或恢复旧版。安装成功会显示结果和后续选择步骤，不再仅因为目标文件存在就跳到墙纸设置。安装包内携带匹配版本的 `.saver`，单独复制 `.app` 也可以安装屏保。
 
-在系统设置的「墙纸」里点击「屏幕保护程序」，进入「其他」分类，必要时点「显示全部」，选择 **VirtualWorkplace**。安装成功弹窗可直接打开屏保设置或在 Finder 中显示已安装文件。若选择器仍使用旧版本，退出并重新打开系统设置。安装操作和脚本均不更改当前屏保、锁屏密码或休眠设置。
+在系统设置的「墙纸」里点击「屏幕保护程序」，进入「其他」分类，必要时点「显示全部」，选择 **DewDesk**。安装成功弹窗可直接打开屏保设置或在 Finder 中显示已安装文件。若选择器仍使用旧版本，退出并重新打开系统设置。安装操作和脚本均不更改当前屏保、锁屏密码或休眠设置。
 
-选择界面名称以系统实际显示为准，插件文件名为 VirtualWorkplace。Apple 的设置路径说明见[屏保设置](https://support.apple.com/en-gb/guide/mac-help/mchlp1227/mac)。
+选择界面名称以系统实际显示为准，插件文件名为 DewDesk。Apple 的设置路径说明见[屏保设置](https://support.apple.com/en-gb/guide/mac-help/mchlp1227/mac)。
 
 安装流程可用 `./scripts/test-saver-install.sh` 单独验证。测试只在独立临时目录操作，覆盖新装、更新、嵌入包优先、备份、签名失败保留、最终验证失败回滚、不同应用同名文件保护、符号链接保护及资源缺失拒绝。
 
@@ -29,7 +29,7 @@ open "$HOME/Applications/Dewdesk.app"
 
 ## 状态与生命周期
 
-- 主应用是唯一状态写入者，每个屏保实例只读真实用户 home 下的 `Library/Application Support/VirtualWorkplace/state.json`，每秒最多读取一次。
+- 主应用是唯一状态写入者，每个屏保实例只读真实用户 home 下的 `Library/Application Support/DewDesk/state.json`，每秒最多读取一次。
 - 0.8.0起，快照还携带门外待办。户外背景显示访客、摘要与等待时间，室内窗玻璃不重复绘制；屏保只读这些记录，不负责创建note、复制或交办。待办操作在主应用「门外待办」面板完成，原始记录独立保存在pending-notes.json，离线不会让待办消失。
 - 0.9.4起，默认天气独立随机轮换，不再读取待办等待时长。窗口、桌面、房间窗户与屏保按同一个绝对时间日历，每45分钟进入一个天气时段；晴天约65%、多云18%、雨10%、雪5%、雷雨2%，相邻时段可能延续。也可在主应用「屏幕场景」选择「手动固定」；原手动选择独立保留。重启或主应用离线时，随机天气仍按同一时段同步，不增加额外天气计时器或网络请求。闪电事件同样由共享绝对时钟决定，减少动态效果时停用。
 - 屏保不启动模拟器、不写状态、不操作 Codex。所有屏幕读取相同快照，布局按实际显示器计算；仅640×480以内且标为预览的正尺寸缩略图固定显示房间，完整视图即使被宿主误标为预览仍使用屏保配置。
@@ -60,7 +60,7 @@ macOS 的屏保宿主可能存在预览标志、重复实例或多屏生命周�
 ## 日志与问题定位
 
 ```sh
-log stream --style compact --level info --predicate 'subsystem == "com.virtualworkplace.screensaver"'
+log stream --style compact --level info --predicate 'subsystem == "com.dewdesk.screensaver"'
 ```
 
 日志只在创建、状态读取失败/恢复、在线状态变化和动画启动/停止时输出。首次创建会打印实际读取路径。对照主应用状态文件，确认屏保没有错误地读取沙箱容器里的另一个 `Application Support`。
@@ -71,6 +71,6 @@ log stream --style compact --level info --predicate 'subsystem == "com.virtualwo
 
 ### 更新后仍显示旧画面
 
-macOS 的 legacyScreenSaver 宿主可能长期保留已经载入的旧版代码。安装成功表示磁盘上的屏保文件已更新，不代表现有宿主已经重新载入。先退出并重新打开系统设置，再选择 VirtualWorkplace；如果真实全屏仍显示旧画面，需要让对应系统宿主重新加载。本应用不会自动终止系统宿主，也不会主动重启或注销电脑。更高级的进程排查和刷新应由用户确认后进行。
+macOS 的 legacyScreenSaver 宿主可能长期保留已经载入的旧版代码。安装成功表示磁盘上的屏保文件已更新，不代表现有宿主已经重新载入。先退出并重新打开系统设置，再选择 DewDesk；如果真实全屏仍显示旧画面，需要让对应系统宿主重新加载。本应用不会自动终止系统宿主，也不会主动重启或注销电脑。更高级的进程排查和刷新应由用户确认后进行。
 
 预览宿主和全屏宿主可能分别缓存不同版本，必须分别验证。锁屏快捷键用于进入锁定界面；复验自动屏保时应等待自己系统设置的空闲时间。日志出现 `remoteOcclusionFallback=true` 表示远程窗口已走动画启动回退路径。新版本的独立诊断通过，也不能证明系统全屏宿主已更新。

@@ -7,7 +7,7 @@ import Darwin
 /// logs Codex writes; approval waits are not logged, so they read as running.
 final class CodexRolloutObserver: LiveSessionObserver {
     var onUpdate: ((CodexObservationResult) -> Void)?
-    private let queue = DispatchQueue(label: "virtual-workplace.codex-rollout", qos: .utility)
+    private let queue = DispatchQueue(label: "dewdesk.codex-rollout", qos: .utility)
     private let home: URL
     private let reader: CodexRolloutReader
     private var timer: DispatchSourceTimer?

@@ -64,7 +64,7 @@ final class ScenePresentationController {
         guard let screen = screen ?? NSScreen.main else { return }
         if let window = immersiveWindow { window.makeKeyAndOrderFront(nil); return }
         let window = ImmersiveWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "Dewdesk · 沉浸全屏（Esc 返回）"
+        window.title = "DewDesk · 沉浸全屏（Esc 返回）"
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = .normal
@@ -194,7 +194,7 @@ final class ScenePresentationController {
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
         let ownLevel = NSWindow.Level(rawValue: min(desktopLevel + 1, iconLevel - 1))
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "Dewdesk · 桌面背景"
+        window.title = "DewDesk · 桌面背景"
         window.isReleasedWhenClosed = false
         window.level = ownLevel
         window.ignoresMouseEvents = true
@@ -218,7 +218,7 @@ final class ScenePresentationController {
               desktop.collectionBehavior.contains(.canJoinAllSpaces),
               desktop.collectionBehavior.contains(.stationary),
               desktop.collectionBehavior.contains(.ignoresCycle) else {
-            throw NSError(domain: "VirtualWorkplace.Presentation", code: 1,
+            throw NSError(domain: "DewDesk.Presentation", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Desktop background would intercept input or overlap icons"])
         }
         let immersive = ImmersiveWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -228,7 +228,7 @@ final class ScenePresentationController {
         immersive.onExit = { escaped = true }
         immersive.cancelOperation(nil)
         guard escaped, immersive.canBecomeKey, !immersive.isVisible else {
-            throw NSError(domain: "VirtualWorkplace.Presentation", code: 2,
+            throw NSError(domain: "DewDesk.Presentation", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "Immersive exit callback is unavailable"])
         }
         return "PASS: click-through desktop background below icons, all Spaces, invisible construction; immersive Escape exit callback"

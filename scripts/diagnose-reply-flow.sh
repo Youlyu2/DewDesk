@@ -5,7 +5,7 @@
 # snapshot and makes the character wave. Nothing of the user's is read or written.
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$PROJECT_DIR/build/Dewdesk.app/Contents/MacOS/VirtualWorkplace"
+BIN="$PROJECT_DIR/build/DewDesk.app/Contents/MacOS/DewDesk"
 [ -x "$BIN" ] || { echo "Build first: scripts/build.sh" >&2; exit 1; }
 FIX="$(mktemp -d)"
 PID=""

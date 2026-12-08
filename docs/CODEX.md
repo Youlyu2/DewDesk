@@ -9,7 +9,7 @@
 1. 以只读方式查询本机 Codex 的 SQLite 会话索引，发现最近100个未归档的主会话，排除子代理会话。
 2. 从桌面本地元数据读取远端线程的主机归属和主机显示名，再连接 `~/.codex/ipc/ipc.sock`，按主机ID与线程ID订阅本机及开发机会话的桌面内部状态流。初始快照与后续增量更新中的 `threadRuntimeStatus` 提供运行状态，SQLite 的修改时间不被当作运行状态。
 3. 以同一完整会话ID校验SQLite中的rollout_path及日志session_meta，读取与CodeIsland同源的本地事件，补充当前阶段、工具名、最近可见进展和已知的本轮开始时间。
-4. 将真实会话标识、显示标题、运行状态、执行详情和可用时间投影到 `SceneSnapshot`，由主应用写入 `~/Library/Application Support/VirtualWorkplace/state.json`。
+4. 将真实会话标识、显示标题、运行状态、执行详情和可用时间投影到 `SceneSnapshot`，由主应用写入 `~/Library/Application Support/DewDesk/state.json`。
 5. 屏保只读主应用快照，不重复订阅 Codex，不运行模拟器或任务。
 
 本机桌面使用独立的 stdio app-server，不能通过另起一个 app-server 获取它当前运行中的会话。此次适配使用已在本机验证可订阅的桌面内部 IPC，而不是另起服务推测状态。该协议不是对外稳定接口，桌面更新后可能改变；兼容失败时应显示未连接。

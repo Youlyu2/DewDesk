@@ -193,7 +193,7 @@ import AppKit
             }
         }
         window.setContentSize(NSSize(width: 1100, height: 760))
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualWorkplace-pending-panel-\(UUID().uuidString).png")
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("DewDesk-pending-panel-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: output) }
         try controller.renderPreview(to: output, snapshot: snapshot, error: "测试保存错误：便签仍保留")
         let imageData = try Data(contentsOf: output)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Deploy the Lark → Dewdesk todo watcher as a Claude Code skill and (re)start its
+# Deploy the Lark → DewDesk todo watcher as a Claude Code skill and (re)start its
 # launchd service. The service must not run from this checkout: background
 # processes are denied access to ~/Documents and similar protected folders.
 set -euo pipefail
