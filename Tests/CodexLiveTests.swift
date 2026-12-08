@@ -274,6 +274,78 @@ struct CodexLiveTests {
         both.setMode(.standing, at: now)
         expect(both.snapshot.mode == .standing && codexPart.snapshot.mode == .standing && claudePart.snapshot.mode == .standing,
                "posture applies to the whole room")
+
+        // Session-log fallback for Codex builds without the desktop IPC.
+        func observation(_ phase: CodexExecutionPhase?, outcome: String? = nil, at date: Date = now) -> CodexRolloutObservation {
+            CodexRolloutObservation(details: phase.map { CodexExecutionDetails(phase: $0, updatedAt: date) },
+                                    startedAt: date, outcome: outcome)
+        }
+        let running = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.tool),
+                                                   modified: now, now: now.addingTimeInterval(60))
+        expect(running?.runtimeType == "active" && running?.turnStatus == nil, "an unfinished logged turn reads as running")
+        let stale = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.working),
+                                                 modified: now, now: now.addingTimeInterval(CodexRolloutObserver.staleAfter + 1))
+        expect(stale?.runtimeType == "idle", "a turn silent past the limit is not shown as running forever")
+        let done = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "task_complete"),
+                                                modified: now, now: now)
+        let failed = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "turn_failed"),
+                                                  modified: now, now: now)
+        let aborted = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "turn_aborted"),
+                                                   modified: now, now: now)
+        expect(done?.turnStatus == "completed" && failed?.turnStatus == "failed" && aborted?.turnStatus == "interrupted"
+               && done?.runtimeType == "idle", "the logged ending decides completed, failed or stopped")
+        expect(CodexRolloutObserver.session(id: "r1", title: "x", observation: nil, modified: now, now: now) == nil,
+               "an unreadable log hides the conversation")
+        let logged = CodexLiveTaskSource()
+        feed(logged, [running!], at: now)
+        expect(logged.snapshot.tasks.first?.status == .running, "a logged running turn takes a screen")
+        feed(logged, [failed!], at: now.addingTimeInterval(1))
+        expect(logged.snapshot.tasks.first?.status == .failed && logged.snapshot.completedToday == 0, "a logged failure is not a completion")
+        feed(logged, [running!], at: now.addingTimeInterval(2))
+        feed(logged, [done!], at: now.addingTimeInterval(3))
+        expect(logged.snapshot.tasks.first?.status == .completed && logged.snapshot.completedToday == 1,
+               "a logged completed turn counts once")
+        feed(logged, [aborted!], at: now.addingTimeInterval(4))
+        expect(logged.snapshot.tasks.first?.status == .idle && logged.snapshot.completedToday == 1, "a stopped turn is idle, not done")
+
+        var turn = CodexRolloutAccumulator(threadID: "t1")
+        func row(_ type: String, _ extra: [String: Any] = [:]) -> Data {
+            var payload: [String: Any] = ["type": type, "turn_id": "u1"]
+            payload.merge(extra) { $1 }
+            return try! JSONSerialization.data(withJSONObject: ["type": "event_msg", "timestamp": "2026-12-07T04:00:00.000Z", "payload": payload])
+        }
+        turn.consume(line: row("task_started"))
+        expect(turn.observation.outcome == nil && turn.observation.details?.phase == .working, "a started turn has no ending yet")
+        turn.consume(line: row("task_complete"))
+        expect(turn.observation.outcome == "task_complete", "the log records how the turn ended")
+        turn.consume(line: row("task_started", ["turn_id": "u2"]))
+        expect(turn.observation.outcome == nil, "a new turn clears the previous ending")
+
+        final class FakeObserver: LiveSessionObserver {
+            var onUpdate: ((CodexObservationResult) -> Void)?
+            var running = false
+            func start() { running = true }
+            func stop() { running = false }
+            func send(_ connected: Bool, _ message: String) {
+                onUpdate?(CodexObservationResult(sessions: [], isConnected: connected, message: message))
+            }
+        }
+        let ipc = FakeObserver(), logs = FakeObserver()
+        let auto = CodexAutoObserver(primary: ipc, fallback: logs)
+        var heard: [String] = []
+        auto.onUpdate = { heard.append($0.message) }
+        auto.start()
+        expect(ipc.running && !logs.running, "the desktop IPC is tried first")
+        ipc.send(false, "ipc down")
+        expect(logs.running && heard.isEmpty, "an unreachable IPC switches to the session logs quietly")
+        logs.send(true, "logs")
+        ipc.send(false, "ipc retry")
+        expect(heard == ["logs"], "while on logs, IPC retries do not flicker the status")
+        ipc.send(true, "ipc")
+        logs.send(true, "late logs")
+        expect(!logs.running && heard == ["logs", "ipc"], "a working IPC takes over again")
+        auto.stop()
+        expect(!ipc.running && !logs.running, "stopping stops both")
         print("PASS: \(checks) read-only Codex (and combined) projection and persistence checks (no live observer started)")
     }
 }

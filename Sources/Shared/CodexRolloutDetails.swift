@@ -4,6 +4,9 @@ import Darwin
 struct CodexRolloutObservation: Equatable {
     var details: CodexExecutionDetails?
     var startedAt: Date?
+    /// How the latest turn ended (task_complete, turn_aborted, turn_failed);
+    /// nil while it is still running or when the log does not say.
+    var outcome: String? = nil
 }
 
 /// A deliberately small projection of user-visible transcript events. The
@@ -14,8 +17,9 @@ struct CodexRolloutAccumulator {
     private var startedAt: Date?
     private var currentTurn: String?
     private var ended = false
+    private var outcome: String?
     private var calls: [(id: String, name: String)] = []
-    var observation: CodexRolloutObservation { CodexRolloutObservation(details: details, startedAt: startedAt) }
+    var observation: CodexRolloutObservation { CodexRolloutObservation(details: details, startedAt: startedAt, outcome: outcome) }
 
     init(threadID: String) { self.threadID = threadID }
 
@@ -41,7 +45,7 @@ struct CodexRolloutAccumulator {
         if kind == "event_msg", type == "task_started" {
             currentTurn = explicitTurn ?? boundedID(payload["root_turn_id"])
             startedAt = Self.date(payload["started_at"]) ?? date
-            ended = false; calls.removeAll()
+            ended = false; outcome = nil; calls.removeAll()
             details = CodexExecutionDetails(phase: .working, updatedAt: date, turnID: currentTurn)
             return
         }
@@ -56,7 +60,7 @@ struct CodexRolloutAccumulator {
             } == true
             if ended || !(sameTurn || sameLegacyStart) { startedAt = nil }
             currentTurn = explicitTurn ?? currentTurn
-            calls.removeAll(); ended = false
+            calls.removeAll(); ended = false; outcome = nil
             details = CodexExecutionDetails(phase: .working, updatedAt: date, turnID: currentTurn)
             return
         }
@@ -64,7 +68,7 @@ struct CodexRolloutAccumulator {
 
         if kind == "event_msg", ["task_complete", "turn_aborted", "turn_failed"].contains(type) {
             if currentTurn == nil { currentTurn = explicitTurn }
-            calls.removeAll(); ended = true
+            calls.removeAll(); ended = true; outcome = type
             var next = details ?? CodexExecutionDetails(phase: .idle, updatedAt: date, turnID: currentTurn)
             next.phase = .idle; next.toolName = nil; next.updatedAt = date
             if type == "task_complete", let text = Self.publicText(payload["last_agent_message"]) { next.latestUpdate = text }
@@ -115,7 +119,7 @@ struct CodexRolloutAccumulator {
     }
 
     mutating func discardGap() {
-        details = nil; startedAt = nil; currentTurn = nil; ended = false; calls.removeAll()
+        details = nil; startedAt = nil; currentTurn = nil; ended = false; outcome = nil; calls.removeAll()
     }
 
     private mutating func update(at date: Date, phase: CodexExecutionPhase) {

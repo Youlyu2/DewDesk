@@ -14,6 +14,16 @@
 
 本机桌面使用独立的 stdio app-server，不能通过另起一个 app-server 获取它当前运行中的会话。此次适配使用已在本机验证可订阅的桌面内部 IPC，而不是另起服务推测状态。该协议不是对外稳定接口，桌面更新后可能改变；兼容失败时应显示未连接。
 
+### 没有 IPC 时：读会话日志
+
+Codex 桌面 26.1201（2026 年 12 月）起不再提供这层 IPC，`~/.codex/ipc/ipc.sock` 只剩旧文件，没有进程在听。这种情况下 `CodexAutoObserver` 自动换成 `CodexRolloutObserver`，每 2 秒做一次：
+
+- 确认 Codex 桌面进程在运行，否则显示未连接。
+- 只读打开 `state_5.sqlite`，取最近的会话和它的日志路径。如果没有进程开着这个库（WAL 模式下缺少共享内存文件），就按原样只读整个文件（`immutable=1`），不在 Codex 目录里写任何东西。
+- 读每个会话日志的末尾：`task_started` 之后还没有结束事件就算在跑；`task_complete` 算做完，`turn_failed` 算出错，`turn_aborted` 算停下（不计入完成）。超过 30 分钟没有写日志的回合不再算在跑。
+
+日志里不记「等你批准」，所以这条路径下等待确认会显示成在跑。一旦 IPC 重新连上，就切回 IPC。
+
 官方 [Codex App Server 文档](https://learn.chatgpt.com/docs/app-server) 描述了线程运行状态、状态变化通知及 turn 完成语义，可用于理解这些状态。文档中的公开 app-server 协议不等于本应用所用的桌面内部 IPC。
 
 ## 画面中的状态

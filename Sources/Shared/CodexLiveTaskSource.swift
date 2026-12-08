@@ -40,7 +40,7 @@ final class CodexLiveTaskSource: TaskSource {
         return URL(string: "codex://threads/\(session.id)")
     }
 
-    init(snapshot seed: SceneSnapshot = .empty(), observer: LiveSessionObserver = CodexDesktopObserver(),
+    init(snapshot seed: SceneSnapshot = .empty(), observer: LiveSessionObserver = CodexAutoObserver(),
          origin: WorkplaceTaskOrigin = .codex) {
         self.observer = observer
         self.origin = origin == .claude ? .claude : .codex
