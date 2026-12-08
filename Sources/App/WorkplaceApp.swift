@@ -110,6 +110,11 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var scene: WorkplaceSceneView!
     private var statusItem: NSStatusItem!
     private var timer: Timer?
+    /// Keeps App Nap from stretching the one-second sync while every window is
+    /// hidden (screen saver, display asleep). The screen saver reads the shared
+    /// snapshot and calls the workplace offline once it is ten seconds old.
+    /// Display and idle system sleep stay allowed.
+    private var syncActivity: NSObjectProtocol?
     private var modePicker: NSSegmentedControl!
     private var taskList: NSStackView!
     private var taskCount: NSTextField!
@@ -260,6 +265,8 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             self.playAction(.wave)
         }
         island?.start()
+        syncActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                             reason: "Dewdesk keeps the screen saver's workplace state current")
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.agentControl?.poll(at: Date())
@@ -320,6 +327,7 @@ final class WorkplaceAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             final.updatedAt = Date()
             try? store.write(final)
         }
+        if let syncActivity { ProcessInfo.processInfo.endActivity(syncActivity); self.syncActivity = nil }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
     }
