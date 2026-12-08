@@ -15,6 +15,10 @@ private final class ImmersiveWindow: NSWindow {
 /// Owns only this app's presentation windows. Desktop pictures and system settings
 /// remain untouched, so disabling the mode immediately reveals the user's wallpaper.
 final class ScenePresentationController {
+    /// Clicking a task's monitor in the immersive view; the desktop wallpaper stays inert.
+    var canOpenTask: ((WorkplaceTask) -> Bool)?
+    var onOpenTask: ((WorkplaceTask) -> Void)?
+    var onOpenReplies: (() -> Void)?
     private var immersiveWindow: ImmersiveWindow?
     private var immersiveScene: WorkplaceSceneView?
     private var desktopWindows: [NSWindow] = []
@@ -60,17 +64,22 @@ final class ScenePresentationController {
         guard let screen = screen ?? NSScreen.main else { return }
         if let window = immersiveWindow { window.makeKeyAndOrderFront(nil); return }
         let window = ImmersiveWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "虚拟工位 · 沉浸全屏（Esc 返回）"
+        window.title = "DewDesk · 沉浸全屏（Esc 返回）"
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = .normal
         window.backgroundColor = .black
         let scene = WorkplaceSceneView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        // Full screen at 30 fps: a 4K frame on the CPU would take ~36 ms (by pixel count), so the GPU draws it.
+        scene.drawsWithAppKit = true
         scene.snapshot = snapshot
         scene.background = DisplaySceneRouting.background(for: screen, world: snapshot.world ?? SceneWorld())
         scene.viewport = DisplaySceneRouting.viewport(for: screen, world: snapshot.world ?? SceneWorld())
         scene.autoresizingMask = [.width, .height]
         scene.maximumFramesPerSecond = 30
+        scene.canOpenTask = canOpenTask
+        scene.onOpenTask = onOpenTask
+        scene.onOpenReplies = onOpenReplies
         window.contentView = scene
         window.onExit = { [weak self] in self?.hideImmersive(returnToControls: true) }
         immersiveWindow = window
@@ -140,6 +149,9 @@ final class ScenePresentationController {
             let window = Self.makeDesktopWindow(frame: screen.frame)
             let scene = WorkplaceSceneView(frame: CGRect(origin: .zero, size: screen.frame.size))
             scene.maximumFramesPerSecond = 15
+            // Pixel art behind the desktop icons: 1x is enough and costs a
+            // quarter of the memory on Retina screens.
+            scene.fixedContentsScale = 1
             scene.autoresizingMask = [.width, .height]
             scene.snapshot = snapshot
             scene.background = DisplaySceneRouting.background(for: screen, world: snapshot.world ?? SceneWorld())
@@ -182,7 +194,7 @@ final class ScenePresentationController {
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
         let ownLevel = NSWindow.Level(rawValue: min(desktopLevel + 1, iconLevel - 1))
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.title = "虚拟工位 · 桌面背景"
+        window.title = "DewDesk · 桌面背景"
         window.isReleasedWhenClosed = false
         window.level = ownLevel
         window.ignoresMouseEvents = true
@@ -206,7 +218,7 @@ final class ScenePresentationController {
               desktop.collectionBehavior.contains(.canJoinAllSpaces),
               desktop.collectionBehavior.contains(.stationary),
               desktop.collectionBehavior.contains(.ignoresCycle) else {
-            throw NSError(domain: "VirtualWorkplace.Presentation", code: 1,
+            throw NSError(domain: "DewDesk.Presentation", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Desktop background would intercept input or overlap icons"])
         }
         let immersive = ImmersiveWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -216,7 +228,7 @@ final class ScenePresentationController {
         immersive.onExit = { escaped = true }
         immersive.cancelOperation(nil)
         guard escaped, immersive.canBecomeKey, !immersive.isVisible else {
-            throw NSError(domain: "VirtualWorkplace.Presentation", code: 2,
+            throw NSError(domain: "DewDesk.Presentation", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "Immersive exit callback is unavailable"])
         }
         return "PASS: click-through desktop background below icons, all Spaces, invisible construction; immersive Escape exit callback"

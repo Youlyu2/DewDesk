@@ -2,9 +2,23 @@ import AppKit
 import ImageIO
 
 @main
-enum VirtualWorkplaceMain {
+enum DewDeskMain {
     static var delegate: WorkplaceAppDelegate?
     static var writerLock: StateWriterLock?
+
+    /// Moves …/Application Support/VirtualWorkplace to …/DewDesk (leaving a link at the old path).
+    static func migrateLegacyData() {
+        do {
+            switch try AppPaths.migrateLegacyFolder() {
+            case .nothingToDo: break
+            case .moved: NSLog("DewDesk: moved the data folder from VirtualWorkplace to DewDesk")
+            case .merged(let left):
+                if !left.isEmpty { NSLog("DewDesk: kept in the old data folder because DewDesk already has them: \(left)") }
+            }
+        } catch {
+            NSLog("DewDesk: could not move the old data folder: \(error.localizedDescription)")
+        }
+    }
 
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -19,6 +33,25 @@ enum VirtualWorkplaceMain {
         }
         if arguments.contains("--check-layout") {
             checkLayout()
+            return
+        }
+        if let folder = value(after: "--check-interaction", in: arguments) {
+            // The folder is a fixture: state, projects.json and machines.json live in it.
+            let appDelegate = WorkplaceAppDelegate(stateURL: URL(fileURLWithPath: folder, isDirectory: true)
+                .appendingPathComponent("state.json"), launchDemo: false)
+            do { print(try appDelegate.checkInteraction()) }
+            catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
+            return
+        }
+        if arguments.contains("--island-install-hooks") || arguments.contains("--island-remove-hooks") {
+            migrateLegacyData()
+            // 刘海岛 hooks for Claude Code / Codex, without the menu (backs up first).
+            let island = IslandController(stateDirectory: StateStore.defaultURL.deletingLastPathComponent())
+            if arguments.contains("--island-remove-hooks") { island.removeHooks() } else { island.installHooks(confirm: false) }
+            let report = island.hookReport()
+            print("claude: dewdesk=\(report.claude.dewdesk) codeIsland=\(report.claude.codeIsland) stale=\(report.claude.staleDewDesk)")
+            print("codex: present=\(report.codexPresent) dewdesk=\(report.codex.dewdesk) codeIsland=\(report.codex.codeIsland)")
+            print("bridge: \(island.bridgeURL.path)")
             return
         }
         if arguments.contains("--check-presentation") {
@@ -36,6 +69,9 @@ enum VirtualWorkplaceMain {
                let text = String(data: data, encoding: .utf8) { print(text) }
             return
         }
+        // The data folder moved from …/VirtualWorkplace to …/DewDesk with the rename.
+        if value(after: "--state-path", in: arguments) == nil,
+           ProcessInfo.processInfo.environment["WORKPLACE_STATE_PATH"] == nil { migrateLegacyData() }
         let stateURL = (value(after: "--state-path", in: arguments).map { URL(fileURLWithPath: $0) }
                         ?? StateStore.defaultURL).standardizedFileURL.resolvingSymlinksInPath()
         do {
@@ -48,7 +84,7 @@ enum VirtualWorkplaceMain {
                     .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier })?
                     .activate(options: [.activateAllWindows])
             }
-            DistributedNotificationCenter.default().postNotificationName(Notification.Name("local.virtualworkplace.openWindow"), object: stateURL.path, userInfo: nil, deliverImmediately: true)
+            DistributedNotificationCenter.default().postNotificationName(Notification.Name("local.dewdesk.openWindow"), object: stateURL.path, userInfo: nil, deliverImmediately: true)
             print("An existing virtual workplace already owns this state file: \(stateURL.path)")
             return
         } catch {
@@ -59,11 +95,12 @@ enum VirtualWorkplaceMain {
             return
         }
         application.setActivationPolicy(.regular)
-        if let iconURL = Bundle.main.url(forResource: "VirtualWorkplace", withExtension: "icns"),
+        if let iconURL = Bundle.main.url(forResource: "DewDesk", withExtension: "icns"),
            let icon = NSImage(contentsOf: iconURL) {
             application.applicationIconImage = icon
         }
-        let appDelegate = WorkplaceAppDelegate(stateURL: stateURL, launchDemo: arguments.contains("--demo"), launchWallpaper: arguments.contains("--wallpaper"))
+        let appDelegate = WorkplaceAppDelegate(stateURL: stateURL, launchDemo: arguments.contains("--demo"), launchWallpaper: arguments.contains("--wallpaper"),
+                                                launchHidden: arguments.contains("--hidden"))
         delegate = appDelegate
         application.delegate = appDelegate
         application.run()
@@ -72,6 +109,14 @@ enum VirtualWorkplaceMain {
     static func value(after flag: String, in arguments: [String]) -> String? {
         guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
+    }
+
+    static func parsedAgentPose(in arguments: [String]) throws -> AgentPose? {
+        guard let raw = value(after: "--agent-pose", in: arguments) else { return nil }
+        guard raw.utf8.count <= 65_536, let patch = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
+            throw AgentPuppetError.invalid("预览姿态需要不超过64KiB的JSON对象")
+        }
+        return try AgentControlInbox.patched(.neutral, with: patch)
     }
 
     static func renderInterface(output: String, arguments: [String]) {
@@ -85,7 +130,8 @@ enum VirtualWorkplaceMain {
         let appDelegate = WorkplaceAppDelegate(stateURL: nil, launchDemo: false)
         do {
             let report = try appDelegate.renderInterface(output: URL(fileURLWithPath: output), size: NSSize(width: width, height: height), taskCount: count, mode: mode,
-                                                        action: action, actionTime: actionTime, theme: theme)
+                                                        action: action, actionTime: actionTime, theme: theme,
+                                                        agentPose: try parsedAgentPose(in: arguments))
             print(report)
             print(output)
         } catch {
@@ -119,7 +165,7 @@ enum VirtualWorkplaceMain {
         let requestedMode = value(after: "--mode", in: arguments) ?? "sitting"
         simulator.setMode(EmployeeMode(rawValue: requestedMode) ?? .sitting)
         var snapshot = simulator.snapshot
-        let noteCount = min(PendingNote.maximumCount, max(0, Int(value(after: "--notes", in: arguments) ?? "0") ?? 0))
+        let noteCount = min(500, max(0, Int(value(after: "--notes", in: arguments) ?? "0") ?? 0))
         let requestedNoteAge = value(after: "--note-age", in: arguments).flatMap(Double.init)
         let noteAge = requestedNoteAge.flatMap { $0.isFinite ? min(315_360_000, max(0, $0)) : nil }
         let sampleNotes = ["修复登录后偶发的空白页面", "给项目补一份运行说明", "检查今天的任务执行结果", "整理待审核的代码改动", "给报表增加导出功能", "检查夜间模式的文字对比度", "补齐设置页的空状态", "优化大文件加载速度"]
@@ -133,6 +179,14 @@ enum VirtualWorkplaceMain {
         // Explicit render fixtures stay reproducible; --random-weather previews
         // the same absolute-time calendar used by desktop and saver hosts.
         snapshot.world?.weatherMode = arguments.contains("--random-weather") ? .random : .manual
+        do {
+            if let pose = try parsedAgentPose(in: arguments) {
+                snapshot.employeeControlMode = .agent
+                snapshot.agentTimeline = AgentTimeline(startedAt: now, frames: [AgentKeyframe(time: 0, pose: pose)])
+            }
+        } catch {
+            fputs("Agent preview failed: \(error.localizedDescription)\n", stderr); exit(1)
+        }
         let background = value(after: "--background", in: arguments).flatMap(WorkplaceBackground.init(rawValue:)) ?? .room
         if let kind = value(after: "--action", in: arguments).flatMap(EmployeeAction.init(rawValue:)) {
             let actionTime = max(0, Double(value(after: "--action-time", in: arguments) ?? "1") ?? 1)

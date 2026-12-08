@@ -46,10 +46,11 @@ struct ClaudeLiveTests {
 
     private static func register(_ home: URL, pid: Int, session: String, status: String, cwd: String,
                                  name: String = "derived-name", nameSource: String = "derived", updated: Int = 1,
-                                 entrypoint: String = "cli") {
-        let object: [String: Any] = ["pid": pid, "sessionId": session, "cwd": cwd, "startedAt": 1_700_000_000_000,
+                                 entrypoint: String = "cli", hostSession: String? = nil) {
+        var object: [String: Any] = ["pid": pid, "sessionId": session, "cwd": cwd, "startedAt": 1_700_000_000_000,
                                      "name": name, "nameSource": nameSource, "status": status,
                                      "statusUpdatedAt": updated, "kind": "interactive", "entrypoint": entrypoint]
+        if let hostSession { object["hostSessionId"] = hostSession }
         try! row(object).write(to: home.appendingPathComponent("sessions/\(pid).json"))
     }
 
@@ -96,6 +97,39 @@ struct ClaudeLiveTests {
         accumulator.consume(line: row(prompt("[Request interrupted by user]", session: sid, at: 11)))
         expect(!accumulator.observation.turnCompleted && accumulator.observation.details?.phase == .idle
                && accumulator.observation.details?.toolName == nil, "an interrupt ends the turn without completing it")
+        // Desktop-app transcripts have no turn_duration: the turn ends on the
+        // model's own end_turn, optionally followed by a stop-hook summary.
+        func finalAnswer(_ block: [String: Any], at second: Int, stop: String = "end_turn") -> [String: Any] {
+            var value = assistant(block, session: sid, at: second)
+            var message = value["message"] as! [String: Any]
+            message["stop_reason"] = stop
+            value["message"] = message
+            return value
+        }
+        func hookSummary(at second: Int, prevented: Bool) -> [String: Any] {
+            ["type": "system", "subtype": "stop_hook_summary", "sessionId": sid, "isSidechain": false,
+             "timestamp": stamp(second), "preventedContinuation": prevented]
+        }
+        accumulator.consume(line: row(prompt("desktop turn", session: sid, at: 12)))
+        accumulator.consume(line: row(finalAnswer(["type": "tool_use", "id": "t4", "name": "Bash"], at: 13, stop: "tool_use")))
+        expect(!accumulator.observation.turnCompleted && accumulator.observation.details?.phase == .tool,
+               "a tool call stop is not the end of the turn")
+        accumulator.consume(line: row(toolResult("t4", session: sid, at: 14)))
+        accumulator.consume(line: row(finalAnswer(["type": "thinking", "thinking": "PRIVATE"], at: 15)))
+        accumulator.consume(line: row(finalAnswer(["type": "text", "text": "都改好了"], at: 15)))
+        expect(accumulator.observation.turnCompleted && accumulator.observation.details?.phase == .idle
+               && accumulator.observation.details?.latestUpdate == "都改好了",
+               "end_turn completes a turn that has no turn_duration row")
+        accumulator.consume(line: row(hookSummary(at: 16, prevented: false)))
+        expect(accumulator.observation.turnCompleted, "a passing stop hook leaves the turn completed")
+        accumulator.consume(line: row(hookSummary(at: 17, prevented: true)))
+        expect(!accumulator.observation.turnCompleted, "a stop hook that refuses the stop reopens the turn")
+        accumulator.consume(line: row(finalAnswer(["type": "text", "text": "补完了"], at: 18)))
+        expect(accumulator.observation.turnCompleted, "the continued turn completes on its own end_turn")
+        accumulator.consume(line: row(prompt("cut off", session: sid, at: 19)))
+        accumulator.consume(line: row(finalAnswer(["type": "text", "text": "写到一半"], at: 20, stop: "max_tokens")))
+        expect(!accumulator.observation.turnCompleted, "a cut-off answer is not a completed turn")
+        accumulator.consume(line: row(prompt("[Request interrupted by user]", session: sid, at: 21)))
         accumulator.consume(line: Data("not json".utf8))
         expect(accumulator.observation.details?.phase == .idle, "malformed rows are ignored")
 
@@ -117,8 +151,10 @@ struct ClaudeLiveTests {
         let busy = "aaaaaaaa-0000-0000-0000-000000000001", waiting = "aaaaaaaa-0000-0000-0000-000000000002"
         let idle = "aaaaaaaa-0000-0000-0000-000000000003", named = "aaaaaaaa-0000-0000-0000-000000000004"
         let dead = "aaaaaaaa-0000-0000-0000-000000000005"
-        register(home, pid: 101, session: busy, status: "busy", cwd: cwd)
-        register(home, pid: 102, session: waiting, status: "waiting", cwd: cwd)
+        register(home, pid: 101, session: busy, status: "busy", cwd: cwd, entrypoint: "claude-desktop",
+                 hostSession: "local_0a1b2c3d-1111-2222-3333-444455556666")
+        register(home, pid: 102, session: waiting, status: "waiting", cwd: cwd, entrypoint: "claude-desktop",
+                 hostSession: "local_x&q=1#frag/../..")
         register(home, pid: 103, session: idle, status: "idle", cwd: cwd)
         register(home, pid: 104, session: named, status: "shell", cwd: "/elsewhere", name: "我的会话", nameSource: "user")
         register(home, pid: 105, session: dead, status: "busy", cwd: cwd)
@@ -134,6 +170,29 @@ struct ClaudeLiveTests {
         let first = scanner.scan()
         let byID = Dictionary(uniqueKeysWithValues: first.sessions.map { ($0.id, $0) })
         expect(first.isConnected && first.sessions.count == 4, "dead, unsafe, malformed and SDK-driven registry entries are dropped")
+        expect(byID[busy]?.chatLink == "claude://code/continue?session=local_0a1b2c3d-1111-2222-3333-444455556666",
+               "a desktop-app session carries the link that opens it")
+        expect(byID[waiting]?.chatLink == nil && byID[idle]?.chatLink == nil && byID[named]?.chatLink == nil,
+               "a malformed desktop id or a terminal session has no link to open")
+        expect(ClaudeSessionScanner.isDesktopSessionID("local_A-9") && !ClaudeSessionScanner.isDesktopSessionID("local_")
+               && !ClaudeSessionScanner.isDesktopSessionID("session_abc") && !ClaudeSessionScanner.isDesktopSessionID("local_a b")
+               && !ClaudeSessionScanner.isDesktopSessionID("local_" + String(repeating: "a", count: 65)),
+               "only the id shape the desktop app accepts is ever put in a link")
+        let linkSource = CodexLiveTaskSource(observer: ClaudeSessionObserver(), origin: .claude)   // never started
+        linkSource.applyObservation(first, at: Date())
+        expect(linkSource.chatLink(for: byID[busy]!.identity)?.absoluteString == byID[busy]!.chatLink
+               && linkSource.chatLink(for: byID[waiting]!.identity) == nil && linkSource.chatLink(for: "unknown") == nil,
+               "the task source hands the app a link per task, and nothing for the rest")
+        var foreign = CodexObservedSession(id: "t1", title: "x", runtimeType: "active", activeFlags: [])
+        foreign.chatLink = "https://example.com/phish"
+        expect(CodexLiveTaskSource.chatLink(for: foreign, origin: .claude) == nil,
+               "a link that is not the agent app's own scheme is never opened")
+        expect(CodexLiveTaskSource.chatLink(for: foreign, origin: .codex)?.absoluteString == "codex://threads/t1",
+               "a local Codex thread opens by its id")
+        foreign.id = "../x"
+        expect(CodexLiveTaskSource.chatLink(for: foreign, origin: .codex) == nil, "an unsafe thread id makes no link")
+        linkSource.applyObservation(CodexObservationResult(sessions: [], isConnected: true, message: "empty"), at: Date())
+        expect(linkSource.chatLink(for: byID[busy]!.identity) == nil, "links leave with their sessions")
         expect(byID[busy]?.runtimeType == "active" && byID[busy]?.title == "真实标题"
                && byID[busy]?.executionDetails?.toolName == "Edit" && byID[busy]?.startedAt != nil,
                "a busy session is active with transcript details and its generated title")

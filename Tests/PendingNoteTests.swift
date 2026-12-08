@@ -29,7 +29,7 @@ enum PendingNoteTests {
 
     static func main() throws {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VirtualWorkplace-PendingNoteTests-\(UUID().uuidString)")
+            .appendingPathComponent("DewDesk-PendingNoteTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("notes/pending-notes.json")
         let store = PendingNoteStore(url: url)
@@ -55,13 +55,23 @@ enum PendingNoteTests {
         let stored = try Data(contentsOf:url)
         rejects("duplicate note identifiers are rejected") { try store.write([first,first]) }
         expect(try Data(contentsOf:url) == stored, "an invalid write leaves the previous durable file unchanged")
-        rejects("more than eight notes are rejected") {
-            try PendingNote.validate((0..<9).map { PendingNote(id:"note-\($0)",text:"item",createdAt:now) })
-        }
-        try PendingNote.validate((0..<8).map { (index: Int) in
+        try PendingNote.validate((0..<200).map { (index: Int) in
             PendingNote(id:"note-\(index)",text:"item",createdAt:now,slot:index)
         })
-        expect(true, "eight independently occupied seats are accepted")
+        expect(true, "there is no visitor capacity: two hundred independently seated notes are accepted")
+        rejects("negative seats are rejected") {
+            try PendingNote.validate([PendingNote(id:"note-neg",text:"item",createdAt:now,slot:-1)])
+        }
+        rejects("duplicate crowd seats are rejected") {
+            try PendingNote.validate([PendingNote(id:"a",text:"x",createdAt:now,slot:30),
+                                      PendingNote(id:"b",text:"y",createdAt:now,slot:30)])
+        }
+        let larkNote = PendingNote(id:"lark-om_1",text:"看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1&position=8",createdAt:now)
+        expect(larkNote.isFromLark && larkNote.sourceLink?.host == "applink.feishu.cn"
+               && larkNote.sourceLink?.query?.contains("position=8") == true, "a Lark note exposes its source message link")
+        expect(!first.isFromLark && PendingNote(text:"参考 http://insecure.example 和 ftp://x",createdAt:now).sourceLink == nil
+               && PendingNote(text:"https://a.example/1 之后 https://b.example/2 结尾",createdAt:now).sourceLink?.host == "b.example",
+               "only https links count, and the last one wins")
         for invalidID in ["", " ", "bad\nid"] {
             rejects("invalid identifier \(invalidID.debugDescription) is rejected") {
                 try PendingNote.validate([PendingNote(id:invalidID,text:"item",createdAt:now)])
@@ -79,8 +89,8 @@ enum PendingNoteTests {
                 try PendingNote.validate([PendingNote(text:"item",createdAt:invalidDate)])
             }
         }
-        for slot in [-1,8] {
-            rejects("seat \(slot) outside the fixed inbox range is rejected") {
+        for slot in [-1,1_000_001] {
+            rejects("seat \(slot) outside the valid seat range is rejected") {
                 try PendingNote.validate([PendingNote(text:"item",createdAt:now,slot:slot)])
             }
         }
@@ -136,7 +146,7 @@ enum PendingNoteTests {
         expect(try Data(contentsOf:url) == oversized, "an oversized file is not silently reset")
         try store.write(notes)
         let beforeLargeWrite = try Data(contentsOf:url)
-        let longGrapheme = "a" + String(repeating:"\u{0301}",count:100)
+        let longGrapheme = "a" + String(repeating:"\u{0301}",count:2_500)
         let byteHeavyNote = PendingNote(text:String(repeating:longGrapheme,count:2000),createdAt:now)
         expect(byteHeavyNote.text.count == 2000, "byte-limit fixture remains within the character limit")
         rejects("encoded size is bounded even for large Unicode grapheme clusters") { try store.write([byteHeavyNote]) }
@@ -165,6 +175,36 @@ enum PendingNoteTests {
         }
         writers.wait()
         expect(!writerFailed.read() && !partialRead, "concurrent readers only observe complete old or new arrays")
+        // Queue order: priority, then discussion heat, then the longest wait.
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func queued(_ id: String, _ priority: Int?, _ heat: Int?, _ age: TimeInterval) -> PendingNote {
+            PendingNote(id: id, text: id, createdAt: base.addingTimeInterval(-age), slot: nil, priority: priority, heat: heat)
+        }
+        let queue = [queued("old-plain", nil, nil, 9000), queued("hot", nil, 12, 60), queued("low-hot", 0, 99, 9999),
+                     queued("urgent-new", 2, 0, 10), queued("urgent-hot", 2, 5, 5), queued("warm", 1, 3, 300),
+                     queued("plain", nil, 0, 100)]
+        expect(PendingNote.ranked(queue).map(\.id)
+               == ["urgent-hot", "urgent-new", "hot", "warm", "old-plain", "plain", "low-hot"],
+               "notes queue by priority, then heat, then waiting time")
+        expect(PendingNote.ranked([queued("lark-single", nil, 1, 60), queued("handwritten", nil, nil, 600)]).map(\.id)
+               == ["handwritten", "lark-single"] && queued("x", nil, 1, 0).discussionHeat == 0 && queued("x", nil, 2, 0).discussionHeat == 2,
+               "one message is not a discussion: it neither shows nor jumps the queue")
+        expect(PendingNote.ranked(queue.reversed()).map(\.id) == PendingNote.ranked(queue).map(\.id),
+               "queue order does not depend on file order")
+        expect(queued("a", 7, -3, 0).priorityLevel == 2 && queued("a", -4, nil, 0).priorityLevel == 0
+               && queued("a", 7, -3, 0).heatLevel == 0 && queued("a", nil, nil, 0).priorityLevel == 1,
+               "out-of-range levels from another writer are clamped, absent means normal")
+        let unranked = try JSONDecoder().decode([PendingNote].self,
+            from: Data(#"[{"id":"n1","text":"旧文件","createdAt":700000000,"slot":0}]"#.utf8))
+        let reencoded = String(decoding: try JSONEncoder().encode(unranked), as: UTF8.self)
+        expect(unranked[0].priority == nil && unranked[0].heat == nil
+               && !reencoded.contains("priority") && !reencoded.contains("heat"),
+               "files written before priorities still load and are not rewritten with empty fields")
+        let watcherNotes = try JSONDecoder().decode([PendingNote].self,
+            from: Data(#"[{"id":"lark-om_1","text":"看 MR","createdAt":700000000,"slot":0,"priority":2,"heat":14}]"#.utf8))
+        expect(watcherNotes[0].priorityLevel == 2 && watcherNotes[0].heatLevel == 14
+               && (try? JSONDecoder().decode([PendingNote].self, from: JSONEncoder().encode(watcherNotes))) == watcherNotes,
+               "priority and heat from the Lark watcher survive a round trip")
         print("PASS: \(checks) pending-note model, persistence, compatibility and elapsed-time checks")
     }
 }

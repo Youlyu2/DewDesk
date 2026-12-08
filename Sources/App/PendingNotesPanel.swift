@@ -27,7 +27,7 @@ private final class PendingNotesRows: NSStackView {
 private final class PendingNotesRoot: NSView {
     override var isOpaque: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1).setFill()
+        NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1).setFill()
         bounds.fill()
     }
 }
@@ -64,9 +64,12 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
     var onAdd: ((String) -> Void)?
     var onRemove: ((String) -> Void)?
     var onUndo: (() -> Void)?
+    /// (note id, new level) — see `PendingNote.priority`.
+    var onPriority: ((String, Int) -> Void)?
 
     private let copyText: CopyText
     private let openCodex: OpenCodex
+    private let openLink: (URL) -> Bool
     private let preview = WorkplaceSceneView(frame: .zero)
     private let input = PendingNoteInput(frame: .zero)
     private let rows = PendingNotesRows()
@@ -90,15 +93,17 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
     private var actionIsError = false
     private var actionToken = UUID()
 
-    private static let ink = NSColor(srgbRed: 0.17, green: 0.23, blue: 0.22, alpha: 1)
-    private static let muted = NSColor(srgbRed: 0.43, green: 0.47, blue: 0.43, alpha: 1)
-    private static let green = NSColor(srgbRed: 0.24, green: 0.44, blue: 0.33, alpha: 1)
-    private static let red = NSColor(srgbRed: 0.65, green: 0.24, blue: 0.17, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 1)
+    private static let muted = NSColor(srgbRed: 0.533, green: 0.533, blue: 0.533, alpha: 1)
+    private static let green = NSColor(srgbRed: 0.055, green: 0.545, blue: 0.878, alpha: 1)
+    private static let red = NSColor(srgbRed: 0.969, green: 0.298, blue: 0.192, alpha: 1)
 
     init(copyText: @escaping CopyText = PendingNotesPanelController.writeClipboard,
-         openCodex: @escaping OpenCodex = PendingNotesPanelController.launchCodex) {
+         openCodex: @escaping OpenCodex = PendingNotesPanelController.launchCodex,
+         openLink: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         self.copyText = copyText
         self.openCodex = openCodex
+        self.openLink = openLink
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -106,7 +111,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         window.contentMinSize = NSSize(width: 1000, height: 720)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 0.949, green: 0.973, blue: 0.992, alpha: 1)
         window.delegate = self
         window.center()
         buildInterface(in: window)
@@ -155,7 +160,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         }
         let now = Date()
         for note in notes { waitingLabels[note.id]?.stringValue = note.waitingLabel(at: now) }
-        countLabel.stringValue = "等候中的访客  \(notes.count) / \(PendingNote.maximumCount)"
+        countLabel.stringValue = "等候中的访客  \(notes.count) 位"
         undoButton.isEnabled = canUndo && onUndo != nil
         refreshInputControls()
         refreshMessage()
@@ -195,7 +200,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         rows.layoutSubtreeIfNeeded()
         root.layoutSubtreeIfNeeded()
         guard let image = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
-            throw NSError(domain: "VirtualWorkplace.PendingNotes", code: 1,
+            throw NSError(domain: "DewDesk.PendingNotes", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "无法创建门外便签预览"])
         }
         root.cacheDisplay(in: root.bounds, to: image)
@@ -210,7 +215,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         window.contentView = root
         let title = label("门外待办", size: 25, weight: .semibold)
         panelHeading = title
-        let explanation = label("写下还没交办的事，让访客替你记着。最多 8 位访客，每条最多 2000 字。", size: 13, color: Self.muted)
+        let explanation = label("写下还没交办的事，让访客替你记着。访客没有上限，人多了就挤在一起；每条最多 2000 字。", size: 13, color: Self.muted)
         [title, explanation].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
 
         let left = NSStackView()
@@ -275,7 +280,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         input.isAutomaticDashSubstitutionEnabled = false
         input.isAutomaticTextReplacementEnabled = false
         input.font = .systemFont(ofSize: 14); input.textColor = Self.ink
-        input.backgroundColor = NSColor(srgbRed: 0.995, green: 0.99, blue: 0.97, alpha: 1)
+        input.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1)
         input.textContainerInset = NSSize(width: 9, height: 9)
         input.isVerticallyResizable = true; input.isHorizontallyResizable = false
         input.autoresizingMask = [.width]
@@ -362,19 +367,29 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             empty.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
             return
         }
-        for note in notes {
+        // Same queue order as the numbers on the visitors' cards.
+        for (rank, note) in PendingNote.ranked(notes).enumerated() {
             let card = NSStackView()
             card.identifier = NSUserInterfaceItemIdentifier("pending-note-row:\(note.id)")
             card.orientation = .vertical; card.alignment = .leading; card.spacing = 9
             card.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
             card.wantsLayer = true
-            card.layer?.backgroundColor = NSColor(srgbRed: 0.995, green: 0.985, blue: 0.945, alpha: 1).cgColor
+            card.layer?.backgroundColor = NSColor(srgbRed: 0.961, green: 0.976, blue: 0.988, alpha: 1).cgColor
             card.layer?.cornerRadius = 8
             card.translatesAutoresizingMaskIntoConstraints = false
+            let urgent = note.priorityLevel == PendingNote.highPriority
+            var standing = "第 \(rank + 1) 位"
+            if note.priorityLevel != PendingNote.normalPriority { standing += " · \(note.priorityLabel)" }
+            if note.discussionHeat > 0 { standing += " · 近一天讨论 \(note.discussionHeat) 条" }
+            let standingLabel = label(standing, size: 11, weight: urgent ? .semibold : .regular,
+                                      color: urgent ? Self.red : Self.muted)
+            standingLabel.identifier = NSUserInterfaceItemIdentifier("pending-note-rank:\(note.id)")
             let waiting = label(note.waitingLabel(at: Date()), size: 11, color: Self.muted)
             waiting.identifier = NSUserInterfaceItemIdentifier("pending-note-wait:\(note.id)")
             waitingLabels[note.id] = waiting
-            card.addArrangedSubview(waiting)
+            let header = NSStackView(views: [standingLabel, waiting])
+            header.orientation = .horizontal; header.spacing = 12
+            card.addArrangedSubview(header)
             let text = label(note.text, size: 14)
             text.identifier = NSUserInterfaceItemIdentifier("pending-note-text:\(note.id)")
             text.isSelectable = true
@@ -390,6 +405,22 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
             actions.addArrangedSubview(PendingNotesButton("复制并打开 Codex", identifier: "pending-note-open:\(note.id)") { [weak self] in
                 self?.copyNote(id: note.id, open: true)
             })
+            if let link = note.sourceLink {
+                let title = note.isFromLark ? "打开飞书" : "打开链接"
+                actions.addArrangedSubview(PendingNotesButton(title, identifier: "pending-note-link:\(note.id)") { [weak self] in
+                    guard let self else { return }
+                    if self.openLink(link) { self.setMessage(note.isFromLark ? "已在飞书中打开原消息；访客仍然保留。" : "已打开链接；访客仍然保留。") }
+                    else { self.setMessage("无法打开链接，请复制后手动打开。", error: true) }
+                })
+            }
+            // P1 → P0 → P2 → P1
+            let nextLevel = note.priorityLevel == PendingNote.normalPriority ? PendingNote.highPriority
+                : note.priorityLevel == PendingNote.highPriority ? PendingNote.lowPriority : PendingNote.normalPriority
+            actions.addArrangedSubview(PendingNotesButton("优先级：\(note.priorityLabel)",
+                                                          identifier: "pending-note-priority:\(note.id)") { [weak self] in
+                guard let self, self.notes.contains(where: { $0.id == note.id }) else { return }
+                self.onPriority?(note.id, nextLevel)
+            })
             actions.addArrangedSubview(PendingNotesButton("已交办", identifier: "pending-note-remove:\(note.id)") { [weak self] in
                 guard let self, self.notes.contains(where: { $0.id == note.id }) else { return }
                 self.onRemove?(note.id)
@@ -402,10 +433,6 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
 
     private func addDraft() {
         guard pendingDraft == nil else { return }
-        guard notes.count < PendingNote.maximumCount else {
-            let place = theme == .underwater ? "海中" : "门外"
-            setMessage("\(place)已有 8 位访客，请先交办一条便签。", error: true); return
-        }
         do {
             let text = try PendingNote.normalizedText(input.string)
             guard let onAdd else { setMessage("暂时无法保存便签，请重新打开面板。", error: true); return }
@@ -447,7 +474,7 @@ final class PendingNotesPanelController: NSWindowController, NSTextViewDelegate,
         draftCount.stringValue = "\(count) / \(PendingNote.maximumTextLength) 字"
         draftCount.textColor = count > PendingNote.maximumTextLength ? Self.red : Self.muted
         addButton.title = pendingDraft == nil ? "添加访客" : "正在保存…"
-        addButton.isEnabled = pendingDraft == nil && notes.count < PendingNote.maximumCount
+        addButton.isEnabled = pendingDraft == nil
             && count <= PendingNote.maximumTextLength
             && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

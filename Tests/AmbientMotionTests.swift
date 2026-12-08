@@ -137,7 +137,7 @@ struct AmbientMotionTests {
         var state = fixture(at: start)
         let before = state
         state.action = SceneAction(kind: .walk, startedAt: start)
-        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualWorkplaceWalk-" + UUID().uuidString)
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("DewDeskWalk-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let store = StateStore(url: temporary.appendingPathComponent("state.json"))
         try store.write(state)

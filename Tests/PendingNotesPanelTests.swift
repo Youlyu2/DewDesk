@@ -167,13 +167,13 @@ import AppKit
         click("pending-note-undo", in: root)
         expect(undoCount == 1, "undo invokes only the owner callback")
 
-        snapshot.pendingNotes = (0..<PendingNote.maximumCount).map {
+        snapshot.pendingNotes = (0..<12).map {
             PendingNote(id: "full-\($0)", text: $0 == 0 ? String(repeating: "完整文字", count: 500) : "任务 \($0)", createdAt: now)
         }
         controller.update(snapshot: snapshot, error: nil, canUndo: false)
-        edit("第九条便签")
-        expect(!add.isEnabled && view("pending-note-count", in: root, as: NSTextField.self).stringValue.contains("8 / 8"),
-               "the full eight-visitor capacity disables adding and displays the count")
+        edit("第十三条便签")
+        expect(add.isEnabled && view("pending-note-count", in: root, as: NSTextField.self).stringValue.contains("12 位"),
+               "there is no visitor capacity: a crowded yard still accepts notes and shows the count")
         root.layoutSubtreeIfNeeded()
         let longText = view("pending-note-text:full-0", in: root, as: NSTextField.self)
         expect(longText.stringValue.count == 2000 && longText.frame.height > 80,
@@ -193,7 +193,7 @@ import AppKit
             }
         }
         window.setContentSize(NSSize(width: 1100, height: 760))
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualWorkplace-pending-panel-\(UUID().uuidString).png")
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("DewDesk-pending-panel-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: output) }
         try controller.renderPreview(to: output, snapshot: snapshot, error: "测试保存错误：便签仍保留")
         let imageData = try Data(contentsOf: output)
@@ -288,14 +288,14 @@ import AppKit
         _ = submitShortcut(quickInput)
         expect(quickAdds.count == 2 && quickInput.string.count == PendingNote.maximumTextLength + 1,
                "the shortcut rejects over-length drafts without losing text")
-        quickSnapshot.pendingNotes = (0..<PendingNote.maximumCount).map {
+        quickSnapshot.pendingNotes = (0..<12).map {
             PendingNote(id: "shortcut-full-\($0)", text: "任务\($0)", createdAt: now)
         }
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
-        quickEdit("满员后的草稿")
+        quickEdit("人山人海里的草稿")
         _ = submitShortcut(quickInput)
-        expect(quickAdds.count == 2 && quickMessage.stringValue.contains("8 位访客"),
-               "the shortcut respects the shared eight-note capacity")
+        expect(quickAdds.count == 3, "the shortcut still adds when more than eight visitors are waiting")
+        quick.didAddNote()
         quickSnapshot.pendingNotes = []
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
         quickEdit("")
@@ -303,18 +303,68 @@ import AppKit
                                  replacementRange: NSRange(location: NSNotFound, length: 0))
         expect(quickInput.hasMarkedText(), "the composition fixture has active marked text")
         _ = submitShortcut(quickInput)
-        expect(quickAdds.count == 2 && quickInput.hasMarkedText(),
+        expect(quickAdds.count == 3 && quickInput.hasMarkedText(),
                "Command Return does not submit an unfinished Chinese composition")
         quickInput.unmarkText()
         quickEdit("Esc 收起后保留的草稿")
         quickInput.cancelOperation(nil)
-        expect(quickInput.string == "Esc 收起后保留的草稿" && quickAdds.count == 2 && !quick.window!.isVisible,
+        expect(quickInput.string == "Esc 收起后保留的草稿" && quickAdds.count == 3 && !quick.window!.isVisible,
                "Escape dismisses the panel without submitting or erasing the draft")
         quick.update(snapshot: quickSnapshot, error: nil, canUndo: false)
         expect(quickInput.string == "Esc 收起后保留的草稿"
                && quick.window!.makeFirstResponder(quickInput) && quick.window!.firstResponder === quickInput,
                "refresh and editor refocus preserve a dismissed draft")
         quick.close()
+        var opened: [URL] = [], linkWorks = true
+        let linked = PendingNotesPanelController(copyText: { _ in true }, openCodex: { _ in },
+                                                 openLink: { opened.append($0); return linkWorks })
+        let linkedRoot = linked.window!.contentView!
+        var linkedSnapshot = SceneSnapshot.empty(now: now)
+        linkedSnapshot.pendingNotes = [
+            PendingNote(id: "lark-om_1", text: "看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1", createdAt: now, slot: 0),
+            PendingNote(id: "manual-link", text: "看文档 https://example.com/doc", createdAt: now, slot: 1),
+            PendingNote(id: "manual-plain", text: "没有链接的便签", createdAt: now, slot: 2)]
+        linked.update(snapshot: linkedSnapshot, error: nil, canUndo: false)
+        expect(view("pending-note-link:lark-om_1", in: linkedRoot, as: NSButton.self).title == "打开飞书"
+               && view("pending-note-link:manual-link", in: linkedRoot, as: NSButton.self).title == "打开链接"
+               && !descendants(linkedRoot).contains { $0.identifier?.rawValue == "pending-note-link:manual-plain" },
+               "only notes with an https link get an open button, labelled by where the note came from")
+        var removedByLink: [String] = []
+        linked.onRemove = { removedByLink.append($0) }
+        click("pending-note-link:lark-om_1", in: linkedRoot)
+        expect(opened.map(\.host) == ["applink.feishu.cn"] && removedByLink.isEmpty
+               && view("pending-note-message", in: linkedRoot, as: NSTextField.self).stringValue.contains("访客仍然保留"),
+               "opening the source message never hands the note off")
+        linkWorks = false
+        click("pending-note-link:manual-link", in: linkedRoot)
+        expect(opened.count == 2 && view("pending-note-message", in: linkedRoot, as: NSTextField.self).stringValue.contains("无法打开"),
+               "a failed open is reported instead of silently ignored")
+        var priorityChanges: [String] = []
+        linked.onPriority = { id, level in priorityChanges.append("\(id)=\(level)") }
+        linkedSnapshot.pendingNotes = [
+            PendingNote(id: "manual-plain", text: "没有链接的便签", createdAt: now.addingTimeInterval(-600), slot: 2),
+            PendingNote(id: "lark-om_1", text: "看下 MR", createdAt: now, slot: 0, priority: nil, heat: 9),
+            PendingNote(id: "manual-low", text: "有空再说", createdAt: now.addingTimeInterval(-9000), slot: 3, priority: 0),
+            PendingNote(id: "manual-link", text: "线上报警", createdAt: now, slot: 1, priority: 2)]
+        linked.update(snapshot: linkedSnapshot, error: nil, canUndo: false)
+        let rowOrder = descendants(linkedRoot).compactMap { $0.identifier?.rawValue }
+            .filter { $0.hasPrefix("pending-note-row:") }.map { String($0.dropFirst("pending-note-row:".count)) }
+        expect(rowOrder == ["manual-link", "lark-om_1", "manual-plain", "manual-low"],
+               "rows are listed by priority, then discussion heat, then waiting time")
+        expect(view("pending-note-rank:manual-link", in: linkedRoot, as: NSTextField.self).stringValue == "第 1 位 · P0"
+               && view("pending-note-rank:lark-om_1", in: linkedRoot, as: NSTextField.self).stringValue == "第 2 位 · 近一天讨论 9 条"
+               && view("pending-note-rank:manual-plain", in: linkedRoot, as: NSTextField.self).stringValue == "第 3 位"
+               && view("pending-note-rank:manual-low", in: linkedRoot, as: NSTextField.self).stringValue == "第 4 位 · P2",
+               "each row says where it stands and why")
+        click("pending-note-priority:manual-plain", in: linkedRoot)
+        click("pending-note-priority:manual-link", in: linkedRoot)
+        click("pending-note-priority:manual-low", in: linkedRoot)
+        expect(priorityChanges == ["manual-plain=2", "manual-link=0", "manual-low=1"]
+               && view("pending-note-priority:manual-link", in: linkedRoot, as: NSButton.self).title == "优先级：P0"
+               && view("pending-note-priority:manual-plain", in: linkedRoot, as: NSButton.self).title == "优先级：P1"
+               && view("pending-note-priority:manual-low", in: linkedRoot, as: NSButton.self).title == "优先级：P2",
+               "the priority button cycles P1 → P0 → P2 → P1 and reports, never edits on its own")
+        linked.close()
         print("PASS: \(checks) pending-note panel, exact-copy, launch failure, draft preservation and lifecycle checks; no real clipboard, app launch or state writes")
     }
 }

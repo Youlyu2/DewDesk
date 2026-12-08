@@ -3,7 +3,10 @@ import Foundation
 /// Installs only our own screen saver in the current user's Library. It never
 /// changes the selected screen saver or the Mac's lock/sleep preferences.
 struct ScreenSaverInstaller {
-    static let bundleIdentifier = "com.virtualworkplace.screensaver"
+    static let bundleIdentifier = "com.dewdesk.screensaver"
+    /// The screen saver as installed before the rename to DewDesk.
+    static let legacyBundleIdentifier = "com.virtualworkplace.screensaver"
+    static let legacyName = "VirtualWorkplace.saver"
     let applicationURL: URL
     let userLibraryURL: URL
     let fileManager: FileManager
@@ -22,7 +25,7 @@ struct ScreenSaverInstaller {
         case signature(String)
         var errorDescription: String? {
             switch self {
-            case .missingPayload: return "应用内没有找到屏保安装文件，请重新下载完整的虚拟工位应用。"
+            case .missingPayload: return "应用内没有找到屏保安装文件，请重新下载完整的 DewDesk 应用。"
             case .invalidBundle(let reason): return "屏保文件不完整：\(reason)"
             case .differentBundle: return "安装位置已有其他程序的同名屏保，已保留原文件。请先在 Finder 中检查。"
             case .signature(let reason): return "屏保校验未通过：\(reason)"
@@ -40,14 +43,15 @@ struct ScreenSaverInstaller {
         self.verifySignature = verifySignature
     }
 
-    var destination: URL { userLibraryURL.appendingPathComponent("Screen Savers/VirtualWorkplace.saver") }
+    var destination: URL { userLibraryURL.appendingPathComponent("Screen Savers/DewDesk.saver") }
 
     func install() throws -> Result {
         // Prefer the payload shipped with this application, rather than an old
         // sibling left next to a newer app. Siblings support local build output.
         let sibling = applicationURL.deletingLastPathComponent()
-        let candidates = [applicationURL.appendingPathComponent("Contents/Resources/VirtualWorkplace.saver"),
-                          sibling.appendingPathComponent("VirtualWorkplace.saver"),
+        let candidates = [applicationURL.appendingPathComponent("Contents/Resources/DewDesk.saver"),
+                          sibling.appendingPathComponent("DewDesk.saver"),
+                          sibling.appendingPathComponent("DewDesk.saver"),
                           sibling.appendingPathComponent("虚拟工位.saver")]
         guard let source = candidates.first(where: { fileManager.fileExists(atPath: $0.path) }) else {
             throw InstallationError.missingPayload
@@ -67,14 +71,14 @@ struct ScreenSaverInstaller {
                 throw InstallationError.differentBundle
             }
         }
-        let stage = parent.appendingPathComponent(".VirtualWorkplace-\(UUID().uuidString).saver")
+        let stage = parent.appendingPathComponent(".DewDesk-\(UUID().uuidString).saver")
         defer { try? fileManager.removeItem(at: stage) }
         try fileManager.copyItem(at: source, to: stage)
         _ = try validateBundle(at: stage)
         try verifySignature(stage)
         var backup: URL?
         if exists {
-            let backupDirectory = userLibraryURL.appendingPathComponent("Application Support/VirtualWorkplace/Backups/ScreenSaver-\(UUID().uuidString)")
+            let backupDirectory = userLibraryURL.appendingPathComponent("Application Support/DewDesk/Backups/ScreenSaver-\(UUID().uuidString)")
             try fileManager.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
             let saved = backupDirectory.appendingPathComponent(target.lastPathComponent)
             try fileManager.moveItem(at: target, to: saved)
@@ -91,7 +95,20 @@ struct ScreenSaverInstaller {
             if let backup { try? fileManager.moveItem(at: backup, to: target) }
             throw error
         }
+        retireLegacySaver()
         return Result(destination: target, version: metadata["CFBundleShortVersionString"] as? String ?? "", replacedExisting: exists)
+    }
+
+    /// The pre-rename saver would show up next to the new one in System
+    /// Settings. Move it into the backups, only if it really is ours.
+    private func retireLegacySaver() {
+        let legacy = userLibraryURL.appendingPathComponent("Screen Savers/\(Self.legacyName)")
+        guard let attributes = try? fileManager.attributesOfItem(atPath: legacy.path),
+              attributes[.type] as? FileAttributeType == .typeDirectory,
+              (try? bundleMetadata(at: legacy)["CFBundleIdentifier"] as? String) == Self.legacyBundleIdentifier else { return }
+        let backupDirectory = userLibraryURL.appendingPathComponent("Application Support/DewDesk/Backups/ScreenSaver-\(UUID().uuidString)")
+        guard (try? fileManager.createDirectory(at: backupDirectory, withIntermediateDirectories: true)) != nil else { return }
+        try? fileManager.moveItem(at: legacy, to: backupDirectory.appendingPathComponent(Self.legacyName))
     }
 
     private func bundleMetadata(at url: URL) throws -> [String: Any] {
@@ -106,10 +123,10 @@ struct ScreenSaverInstaller {
         let metadata = try bundleMetadata(at: url)
         guard metadata["CFBundleIdentifier"] as? String == Self.bundleIdentifier,
               metadata["CFBundlePackageType"] as? String == "BNDL",
-              metadata["NSPrincipalClass"] as? String == "VirtualWorkplaceSaverView",
+              metadata["NSPrincipalClass"] as? String == "DewDeskSaverView",
               let executable = metadata["CFBundleExecutable"] as? String,
-              executable == "VirtualWorkplace" else {
-            throw InstallationError.invalidBundle("不是虚拟工位屏保")
+              executable == "DewDesk" else {
+            throw InstallationError.invalidBundle("不是 DewDesk 屏保")
         }
         for path in ["Contents/MacOS/\(executable)", "Contents/Resources/Room/cabin-background.png", "Contents/Resources/Room/employee-kit.png"] {
             guard fileManager.fileExists(atPath: url.appendingPathComponent(path).path) else {

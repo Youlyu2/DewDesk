@@ -39,7 +39,7 @@ struct ManualActionTests {
         state.action = action
 
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VirtualWorkplaceManualActions-" + UUID().uuidString)
+            .appendingPathComponent("DewDeskManualActions-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StateStore(url: directory.appendingPathComponent("state.json"))
         try store.write(state)
