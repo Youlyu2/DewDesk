@@ -4,7 +4,7 @@ import Foundation
 /// rewrite a user's notes. Invalid reads never replace the original file.
 struct PendingNoteStore {
     let url: URL
-    static let maximumFileSize = 131_072
+    static let maximumFileSize = 8 * 1024 * 1024
 
     init(url: URL) { self.url = url }
 
@@ -14,7 +14,13 @@ struct PendingNoteStore {
             guard size <= Self.maximumFileSize else { throw PendingNoteError.fileTooLarge }
             let data = try Data(contentsOf: url)
             guard data.count <= Self.maximumFileSize else { throw PendingNoteError.fileTooLarge }
-            let notes = try JSONDecoder().decode([PendingNote].self, from: data)
+            // A session marker this version does not know (such as the retired
+            // "autopilot") is dropped instead of refusing the whole inbox.
+            let notes = try JSONDecoder().decode([PendingNote].self, from: data).map { note -> PendingNote in
+                var note = note
+                if let session = note.session, !PendingNote.isLinkedSession(session) { note.session = nil }
+                return note
+            }
             try PendingNote.validate(notes)
             return notes
         } catch let error as NSError where error.domain == NSCocoaErrorDomain

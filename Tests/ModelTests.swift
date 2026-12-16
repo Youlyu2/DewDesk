@@ -197,6 +197,28 @@ struct ModelTests {
         invalid = legacyState
         invalid.tasks[0].hostName = " \n "
         rejects("blank host display name") { try store.write(invalid) }
+        // The reply list rides in the snapshot for the room's overview screen.
+        var replying = legacyState
+        expect(replying.replyQueue == nil, "snapshots from before the reply list read as not watching it")
+        let reply = ReplyItem(id: "local_abc-1", title: "发布单检查", kind: .blocked, ask: "可以提交吗？", since: now, turn: "turn-1")
+        replying.replyQueue = [reply]
+        try store.write(replying)
+        var reread = try store.read()
+        expect(reread.replyQueue == [reply], "the reply list survives a round trip")
+        replying.replyQueue = []
+        try store.write(replying)
+        reread = try store.read()
+        expect(reread.replyQueue == [], "an empty list is not the same as no list")
+        for (reason, bad) in [("an id that is not a desktop session", ReplyItem(id: "../x", title: "t", kind: .blocked, since: now, turn: "t")),
+                              ("an empty title", ReplyItem(id: "local_a", title: "", kind: .blocked, since: now, turn: "t")),
+                              ("an oversized title", ReplyItem(id: "local_a", title: String(repeating: "长", count: 161), kind: .blocked, since: now, turn: "t")),
+                              ("an oversized question", ReplyItem(id: "local_a", title: "t", kind: .blocked, ask: String(repeating: "问", count: 241), since: now, turn: "t")),
+                              ("a missing turn", ReplyItem(id: "local_a", title: "t", kind: .blocked, since: now, turn: ""))] {
+            replying.replyQueue = [bad]
+            rejects("reply list with \(reason)") { try store.write(replying) }
+        }
+        replying.replyQueue = [reply, reply]
+        rejects("reply list with a repeated conversation") { try store.write(replying) }
         print("PASS: \(checks) model, demo, and persistence checks")
     }
 }

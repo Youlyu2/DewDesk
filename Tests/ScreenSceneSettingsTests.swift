@@ -25,7 +25,7 @@ enum ScreenSceneSettingsTests {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let output = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VirtualWorkplace-settings-test-\(UUID().uuidString).png")
+            .appendingPathComponent("DewDesk-settings-test-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: output) }
         let controller = ScreenSceneSettingsController()
         let displays = DisplaySceneRouting.descriptors()

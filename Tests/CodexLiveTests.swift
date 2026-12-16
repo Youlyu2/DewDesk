@@ -216,7 +216,7 @@ struct CodexLiveTests {
                && multiHost.snapshot.tasks[0].slot == localSlot && multiHost.snapshot.isOnline,
                "a disconnected remote subscription cannot freeze or move local work")
 
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualWorkplace-live-tests-\(UUID().uuidString)")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DewDesk-live-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StateStore(url: directory.appendingPathComponent("state.json"))
         try store.write(many.snapshot)
@@ -235,6 +235,117 @@ struct CodexLiveTests {
         let tomorrow = Calendar.autoupdatingCurrent.date(byAdding: .day, value: 1, to: now)!
         restoredSource.tick(at: tomorrow)
         expect(restoredSource.snapshot.completedToday == 0, "real completion total resets at local calendar day change")
-        print("PASS: \(checks) read-only Codex projection and persistence checks (no live observer started)")
+
+        // Codex and Claude in one room (fixture observations only, nothing started).
+        let codexPart = CodexLiveTaskSource(), claudePart = CodexLiveTaskSource(origin: .claude)
+        let both = CombinedLiveTaskSource(parts: [codexPart, claudePart])
+        var merges = 0
+        both.onChange = { merges += 1 }
+        expect(both.snapshot.taskOrigin == .live && both.snapshot.tasks.isEmpty && !both.isConnected,
+               "the combined source starts offline with no tasks")
+        feed(codexPart, [session("c1"), session("c2", flags: ["waitingOnApproval"]), session("c3")], at: now)
+        var claudeSession = session("k1", pending: true); claudeSession.chatLink = "claude://claude.ai/resume?session=k1"
+        feed(claudePart, [session("k0"), claudeSession, session("k2"), session("k3")], at: now)
+        expect(merges == 2, "each agent's update refreshes the room")
+        let shown = both.snapshot.tasks
+        expect(shown.count == 6 && Set(shown.map(\.slot)) == Set(0..<6),
+               "both agents share the six screens: \(shown.map(\.id))")
+        expect(shown.filter { $0.status == .running }.count == 5 && shown.filter { $0.status == .waiting }.count == 1,
+               "running sessions go first, then waiting ones, across both agents")
+        expect(Set(shown.compactMap(\.origin)) == [.codex, .claude] && shown.allSatisfy { $0.origin != nil }
+               && shown.filter { $0.title.hasSuffix("k0") || $0.title.hasSuffix("k2") }.allSatisfy { $0.origin == .claude },
+               "each screen remembers which agent runs it")
+        expect(both.totalSessionCount == 7 && both.isConnected, "session counts add up across agents")
+        expect(both.chatLink(for: claudeSession.identity)?.scheme == "claude"
+               && both.chatLink(for: shown.first { $0.origin == .codex }!.id)?.scheme == "codex",
+               "a screen opens in its own agent's app")
+        let slots = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0.slot) })
+        feed(claudePart, [session("k0"), claudeSession, session("k2")], at: now.addingTimeInterval(5))
+        expect(both.snapshot.tasks.allSatisfy { slots[$0.id] == nil || slots[$0.id] == $0.slot },
+               "a session keeps its screen when another agent's session leaves")
+        feed(codexPart, [session("c1", runtime: "idle", turn: "completed")], at: now.addingTimeInterval(6))
+        feed(claudePart, [session("k0", runtime: "idle", turn: "completed")], at: now.addingTimeInterval(7))
+        expect(both.snapshot.completedToday == 2, "finished turns from both agents add up")
+        var saved = both.snapshot
+        saved.summaryDay = Calendar.autoupdatingCurrent.startOfDay(for: Date())
+        let reopened = CombinedLiveTaskSource(snapshot: saved, parts: [CodexLiveTaskSource(), CodexLiveTaskSource(origin: .claude)])
+        expect(reopened.snapshot.completedToday == 2 && reopened.snapshot.tasks.isEmpty,
+               "today's combined total survives a restart; stale screens do not")
+        both.setMode(.standing, at: now)
+        expect(both.snapshot.mode == .standing && codexPart.snapshot.mode == .standing && claudePart.snapshot.mode == .standing,
+               "posture applies to the whole room")
+
+        // Session-log fallback for Codex builds without the desktop IPC.
+        func observation(_ phase: CodexExecutionPhase?, outcome: String? = nil, at date: Date = now) -> CodexRolloutObservation {
+            CodexRolloutObservation(details: phase.map { CodexExecutionDetails(phase: $0, updatedAt: date) },
+                                    startedAt: date, outcome: outcome)
+        }
+        let running = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.tool),
+                                                   modified: now, now: now.addingTimeInterval(60))
+        expect(running?.runtimeType == "active" && running?.turnStatus == nil, "an unfinished logged turn reads as running")
+        let stale = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.working),
+                                                 modified: now, now: now.addingTimeInterval(CodexRolloutObserver.staleAfter + 1))
+        expect(stale?.runtimeType == "idle", "a turn silent past the limit is not shown as running forever")
+        let done = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "task_complete"),
+                                                modified: now, now: now)
+        let failed = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "turn_failed"),
+                                                  modified: now, now: now)
+        let aborted = CodexRolloutObserver.session(id: "r1", title: "日志任务", observation: observation(.idle, outcome: "turn_aborted"),
+                                                   modified: now, now: now)
+        expect(done?.turnStatus == "completed" && failed?.turnStatus == "failed" && aborted?.turnStatus == "interrupted"
+               && done?.runtimeType == "idle", "the logged ending decides completed, failed or stopped")
+        expect(CodexRolloutObserver.session(id: "r1", title: "x", observation: nil, modified: now, now: now) == nil,
+               "an unreadable log hides the conversation")
+        let logged = CodexLiveTaskSource()
+        feed(logged, [running!], at: now)
+        expect(logged.snapshot.tasks.first?.status == .running, "a logged running turn takes a screen")
+        feed(logged, [failed!], at: now.addingTimeInterval(1))
+        expect(logged.snapshot.tasks.first?.status == .failed && logged.snapshot.completedToday == 0, "a logged failure is not a completion")
+        feed(logged, [running!], at: now.addingTimeInterval(2))
+        feed(logged, [done!], at: now.addingTimeInterval(3))
+        expect(logged.snapshot.tasks.first?.status == .completed && logged.snapshot.completedToday == 1,
+               "a logged completed turn counts once")
+        feed(logged, [aborted!], at: now.addingTimeInterval(4))
+        expect(logged.snapshot.tasks.first?.status == .idle && logged.snapshot.completedToday == 1, "a stopped turn is idle, not done")
+
+        var turn = CodexRolloutAccumulator(threadID: "t1")
+        func row(_ type: String, _ extra: [String: Any] = [:]) -> Data {
+            var payload: [String: Any] = ["type": type, "turn_id": "u1"]
+            payload.merge(extra) { $1 }
+            return try! JSONSerialization.data(withJSONObject: ["type": "event_msg", "timestamp": "2026-12-07T04:00:00.000Z", "payload": payload])
+        }
+        turn.consume(line: row("task_started"))
+        expect(turn.observation.outcome == nil && turn.observation.details?.phase == .working, "a started turn has no ending yet")
+        turn.consume(line: row("task_complete"))
+        expect(turn.observation.outcome == "task_complete", "the log records how the turn ended")
+        turn.consume(line: row("task_started", ["turn_id": "u2"]))
+        expect(turn.observation.outcome == nil, "a new turn clears the previous ending")
+
+        final class FakeObserver: LiveSessionObserver {
+            var onUpdate: ((CodexObservationResult) -> Void)?
+            var running = false
+            func start() { running = true }
+            func stop() { running = false }
+            func send(_ connected: Bool, _ message: String) {
+                onUpdate?(CodexObservationResult(sessions: [], isConnected: connected, message: message))
+            }
+        }
+        let ipc = FakeObserver(), logs = FakeObserver()
+        let auto = CodexAutoObserver(primary: ipc, fallback: logs)
+        var heard: [String] = []
+        auto.onUpdate = { heard.append($0.message) }
+        auto.start()
+        expect(ipc.running && !logs.running, "the desktop IPC is tried first")
+        ipc.send(false, "ipc down")
+        expect(logs.running && heard.isEmpty, "an unreachable IPC switches to the session logs quietly")
+        logs.send(true, "logs")
+        ipc.send(false, "ipc retry")
+        expect(heard == ["logs"], "while on logs, IPC retries do not flicker the status")
+        ipc.send(true, "ipc")
+        logs.send(true, "late logs")
+        expect(!logs.running && heard == ["logs", "ipc"], "a working IPC takes over again")
+        auto.stop()
+        expect(!ipc.running && !logs.running, "stopping stops both")
+        print("PASS: \(checks) read-only Codex (and combined) projection and persistence checks (no live observer started)")
     }
 }

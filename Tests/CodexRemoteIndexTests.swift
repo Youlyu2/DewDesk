@@ -81,7 +81,7 @@ struct CodexRemoteIndexTests {
         expect(oneHost.count == 32 && oneHost.first?.threadID == uuid(39) && oneHost.last?.threadID == uuid(8),
                "each host is bounded to its newest 32 hints")
 
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("virtual-workplace-remote-index-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dewdesk-remote-index-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("metadata.json")

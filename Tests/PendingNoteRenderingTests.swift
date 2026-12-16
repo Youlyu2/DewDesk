@@ -6,7 +6,7 @@ import Darwin
     private static var checks = 0
     private static let date = Date(timeIntervalSince1970: 1_793_811_600)
     private static let nativeSize = CGSize(width: 1672, height: 941)
-    private static let texts = ["把虚拟工位的屏保入口整理一下", "回顾开发机上昨天的 Codex 任务",
+    private static let texts = ["把 DewDesk 的屏保入口整理一下", "回顾开发机上昨天的 Codex 任务",
         "确认新版图标与双屏风景的衔接", "午休后整理会议里的三项后续工作",
         "给猫咪的散步动作再留一点停顿", "核对长任务的状态与等待确认提示",
         "写下周计划\n把项目文档整理给团队", "📌 这是一条比较长的待办说明，用来确认摘要会正确换行并省略，完整内容仍然保存在待办面板。"]
@@ -121,6 +121,67 @@ import Darwin
         let legacyB = PendingNoteVisitors.placements(notes: legacy.reversed(), bounds: bounds, at: date, reduceMotion: true)
         expect(Set(legacyA.map(\.slot)).count == 8 && zip(legacyA, legacyB).allSatisfy { $0.slot == $1.slot },
             "legacy nil slots receive deterministic collision-free seats")
+
+        // No capacity: a crowd beyond the first eight overlaps freely but stays
+        // on the ground band, inside the scene, and never moves the first eight.
+        let crowd = (0..<40).map { PendingNote(id: "crowd-\($0)", text: texts[$0 % texts.count],
+            createdAt: date.addingTimeInterval(-Double($0 * 300)), slot: $0) }
+        save(render(crowd), "visitors-40-day")
+        for size in [nativeSize, CGSize(width: 1280, height: 720), CGSize(width: 1000, height: 640)] {
+            let crowdBounds = CGRect(origin: .zero, size: size)
+            let hudScale = min(size.height / 941, size.width / 400)
+            let people = PendingNoteVisitors.placements(notes: crowd, bounds: crowdBounds, at: date, reduceMotion: false)
+            expect(people.count == 40, "forty notes produce forty visitors at \(size)")
+            for person in people {
+                expect(crowdBounds.contains(person.bubble) && crowdBounds.contains(person.spriteBounds),
+                    "crowd visitor and card stay inside \(size)")
+                expect(person.feet.y < size.height * 0.25 && person.spriteBounds.minY > 60 * hudScale,
+                    "the crowd stays on the ground band above the HUD at \(size)")
+            }
+            // Everyone's card fits on the board above the crowd, none covering another.
+            let heads = people.map { $0.spriteBounds.maxY }.max()!
+            expect(people.allSatisfy { $0.showsBubble && $0.bubble.minY > heads && $0.bubble.height >= 30 * people[0].scale },
+                "every crowd member has a card above all heads at \(size)")
+            for (i, a) in people.enumerated() { for b in people[(i + 1)...] {
+                expect(!a.bubble.intersects(b.bubble), "crowd cards never overlap at \(size)")
+            } }
+        }
+        let crowdPeople = PendingNoteVisitors.placements(notes: crowd, bounds: bounds, at: date, reduceMotion: false)
+        expect(crowdPeople.allSatisfy(\.showsBubble), "in a crowd every visitor still carries a note card")
+        for a in crowdPeople { for b in crowdPeople where abs(a.bubble.minX - b.bubble.minX) < 1 && a.rank < b.rank {
+            expect(a.bubble.minY > b.bubble.minY, "within a board column the head of the queue is on top")
+        } }
+        var rankedCrowd = crowd
+        rankedCrowd[0].priority = PendingNote.highPriority      // newest, but urgent
+        rankedCrowd[5].heat = 30                                 // lively discussion
+        rankedCrowd[39].priority = PendingNote.lowPriority       // oldest, but can wait
+        let rankedPeople = PendingNoteVisitors.placements(notes: rankedCrowd, bounds: bounds, at: date, reduceMotion: false)
+        let rankOf = Dictionary(uniqueKeysWithValues: rankedPeople.map { ($0.note.id, $0.rank) })
+        expect(rankOf["crowd-0"] == 0 && rankOf["crowd-5"] == 1 && rankOf["crowd-38"] == 2 && rankOf["crowd-39"] == 39
+               && Set(rankedPeople.map(\.rank)) == Set(0..<40),
+               "queue numbers follow priority, then heat, then waiting time")
+        expect(rankedPeople.allSatisfy(\.showsBubble), "re-ranking keeps every card")
+        save(render(rankedCrowd), "visitors-40-ranked-day")
+        expect(!same(render(rankedCrowd), render(crowd)), "priority and heat change what the cards show")
+        var rankedEight = Array(crowd.prefix(8))
+        rankedEight[6].priority = PendingNote.highPriority; rankedEight[6].heat = 14
+        rankedEight[2].heat = 128; rankedEight[4].heat = 1; rankedEight[0].priority = PendingNote.lowPriority
+        rankedEight[7] = PendingNote(id: "lark-om_long", text: "确认发布窗口\n飞书 · A @ B", createdAt: date.addingTimeInterval(-3 * 86_400 - 12 * 3600),
+                                     slot: 7, priority: nil, heat: 37)
+        save(render(rankedEight), "visitors-8-ranked-day")
+        expect(zip(rankedPeople, crowdPeople).allSatisfy { $0.slot == $1.slot && $0.feet == $1.feet },
+               "re-ranking never moves a visitor from their seat")
+        expect(PendingNoteVisitors.placements(notes: notes, bounds: bounds, at: date, reduceMotion: false).allSatisfy(\.showsBubble),
+            "up to eight visitors all keep their cards")
+        var larkCrowd = crowd; larkCrowd[39] = PendingNote(id: "lark-om_x", text: "看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/client/chat/open?openChatId=oc_1",
+            createdAt: crowd[39].createdAt, slot: 39)
+        save(render(larkCrowd), "visitors-40-lark-day")
+        expect(!same(render(larkCrowd), render(crowd)), "a Lark note renders its own marker and link-free summary")
+        expect(PendingNoteVisitors.summary("看下 MR\n飞书 · A @ B\nhttps://applink.feishu.cn/x?y=1") == "看下 MR 飞书 · A @ B",
+            "links never take up room on a two-line card")
+        let firstEight = PendingNoteVisitors.placements(notes: Array(crowd.prefix(8)), bounds: bounds, at: date, reduceMotion: false)
+        expect(firstEight.allSatisfy { early in crowdPeople.contains { $0.note.id == early.note.id && $0.feet == early.feet } },
+            "the first eight seats keep their spots when a crowd gathers")
 
         var directions = Set<PixelWalkDirection>(), moving = false, paused = false
         var previous = PendingNoteVisitors.motion(for: notes[0].id, at: date, reduceMotion: false)

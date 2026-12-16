@@ -29,7 +29,7 @@ git commit -m "Describe the resulting behavior"
 如需单独查看或构建某个已存在的标签，可以使用Git worktree：
 
 ```sh
-git worktree add --detach ../virtual-workplace-review <tag-or-commit>
+git worktree add --detach ../dewdesk-review <tag-or-commit>
 ```
 
 将占位参数替换为本仓库实际存在的标签或提交。Git只管理源码；已经安装的应用、屏保与个人待办不会随源码回退。要运行回退后的版本，需要退出应用，重新构建和安装。

@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="Resources/AppIcon/icon-source.png" alt="虚拟工位像素图标" width="96">
+  <img src="Resources/AppIcon/icon-source.png" alt="DewDesk 像素图标" width="96">
 </p>
 
-<h1 align="center">虚拟工位</h1>
+<h1 align="center">DewDesk</h1>
 
 <p align="center"><strong>任务开工，小人上班。窗外晴雨，慢慢轮换。</strong></p>
 
 <p align="center">
   让正在进行的工作，长成一间有生活气息的像素小屋。<br>
-  Codex 会话亮起一块块屏幕，没交办的便签变成门外来客。<br>
+  Codex 与 Claude Code 会话亮起一块块屏幕，没交办的便签变成门外来客。<br>
   猫在地毯上打盹，你的分身坐下、站起，偶尔也去床上睡一会。
 </p>
 
@@ -22,9 +22,13 @@
 
 <a id="preview"></a>
 
-![虚拟工位动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
+![DewDesk 动态演示：坐着打工、升降桌站姿与躺床摸鱼](docs/images/showcase.gif)
 
-<p align="center"><sub>源码版本 0.9.4 · 以下展示均使用模拟会话和示例便签。</sub></p>
+<p align="center"><sub>源码版本 0.11.0 原型 · 以下展示均使用模拟会话和示例便签。</sub></p>
+
+> **0.11.0：门外可以人山人海，飞书里的事自己走到门口。** 访客不再限八位，来得多了就在草地上挤成一片；便签文件支持外部写入并热加载。可选的[飞书待办监听](integrations/lark-todo-board/README.md)会把聊天里交给你的事变成访客，办完后让他们离开。菜单里新增「飞书待办监听」和「电脑休眠」，桌面背景的开关也会被记住。
+
+> **0.10.1：两种 Coding Agent，一间工位。** Codex 与本机 Claude Code 可以同时上屏，各自显示工作、工具调用、等待确认和本轮结束。Claude 接入使用本地 hooks，无需模型密钥，也不会替你执行或批准任务。[接入说明](docs/CLAUDE_CODE.md)
 
 > **0.9.3 更新：**修复 Codex 实时同步长时间运行时的内存持续增长。旧版用户请更新并重启应用。[修复与内存复验说明](docs/MEMORY.md)
 
@@ -47,27 +51,55 @@
 
 你可以随时切换姿势，也可以让任务状态驱动分身。工作久了，它会起身在房间里溜达一圈，沿上下左右转弯，再回到工位。想让小屋热闹一点，就点一下喝咖啡、伸懒腰、挥手或逗猫；橘白猫也会醒来、甩尾、走几步，再找地方趴下。
 
-## 一段 Codex 会话，点亮一块实体屏幕
+## 把人物交给 Agent，动作由它自己安排
+
+切换到「Agent 接管」，本地 Agent 就能直接设置肩、肘、腕、髋、膝和头身角度，组合眉眼嘴参数，并规划未来数秒的任意关键帧。像素小人可以转身、弯腿、抬手、改变表情；任务屏幕、待办和天气继续独立更新。
+
+![连续关节与表情参数的采样效果，非预设动作列表](docs/images/agent-joints.png)
+
+这些是任意数值的采样效果。控制接口接受连续参数，保留「自动演出」供随时切回。当前0.10.0原型通过本地CLI连接能在Mac上执行命令的Agent；应用内部的模型API调用与后台模型循环尚未接入。[本地控制说明与示例](docs/AGENT_CONTROL.md)
+
+```sh
+python3 scripts/workplace-agent.py mode agent
+python3 scripts/workplace-agent.py pose '{"facing":"front","joints":{"leftShoulder":-73.5,"rightElbow":42.25},"face":{"mouth":0.8}}' --duration 2
+python3 scripts/workplace-agent.py mode automatic
+```
+
+庭院绘制还移除了空遮罩和重复裁切。离屏CPU耗时的改善与真实GPU占用分别验证，[详见性能说明](docs/PERFORMANCE.md)。此分支已完成构建与隔离检查，实际应用接管和系统屏保同步尚待现场验收。
+
+## 一段 Agent 会话，点亮一块实体屏幕
 
 会话多起来，屏幕就从桌面向上展开。**工作中、等待确认、出错、完成**，用文字、图标和颜色一起表达；等待你处理的事情，留在看得见的位置。
 
 桌面常驻三块基础屏，同时最多呈现六个会话。空着的屏幕显示概览和待处理信息，忙碌的屏幕显示当前会话、工具与可用的最近进展。没有提供的进度不会被编成一个百分比。
 
-实时模式只读映射本机，以及 Codex 桌面已经连接的开发机会话；任务和审批继续在 Codex 中处理。也可以把来源切到「Claude」，只读映射本机正在运行的 Claude Code 会话，详见[Claude Code 接入说明](docs/CLAUDE.md)。没有 Codex 时，可以切到模拟演示，独立体验屏幕增减和人物状态变化。
+**Codex 与 Claude Code 可以并肩工作。** 「实时任务」同时合并两种来源，每条注明工具与主机；其中一种断开，另一种仍可继续同步。完成一轮后屏幕保留，关闭会话才回收，不把空着的显示器编成任务。
+
+![两种来源并排显示：Claude Code 等待确认，Codex 正在工作；使用隔离示例任务](docs/images/claude-code.png)
+
+Codex 延续本机与桌面已经连接的开发机会话；Claude Code 通过官方本地 command hooks 接入这台 Mac。显示当前阶段、工具名和可用的时间，不读取完整 Claude 对话，也不编造进度。执行、权限确认和补充信息都在原工具里完成。
+
+在「显示 → 接入 Claude Code…」开启，原有 hooks 与权限保留，修改前备份；「移除 Claude Code 接入…」只撤掉本项目的入口。已有会话从下一次新事件开始出现，不扫描历史来补造正在运行的任务；远程 Claude 暂不在此版范围。[完整接入与状态规则](docs/CLAUDE_CODE.md)。没有两种工具时，模拟演示仍能独立体验小屋。
 
 <a id="notes"></a>
 
 ## 把「等会儿再做」写下来，门外就多一位来客
 
-一条便签，一位访客。八位来客有各自的发型、衣服和体型，在小路与草地上走走停停，头顶的气泡装着任务摘要和已经等候的时间。
+一条便签，一位访客，人数没有上限。来客有八种发型、衣服和体型的造型，在小路与草地上走走停停，头顶的气泡装着任务摘要和已经等候的时间。来的人多了，就在草地上挤成一片：大家按优先级、讨论热度和等候时间排队，头顶挂一块排队号码牌，每个人的便签都挂到天上排成一块牌子，号码一一对应。
 
 ![门外待办：不同造型的访客、任务气泡和等待时间](docs/images/visitors.png)
 
-要开始做时，复制任务原文，或复制并打开 Codex，再由你粘贴发送。**标记「已交办」，访客才会离开。** 重启应用后，已保存的便签和原始等待时间仍在；本次运行中，也能撤销最近一次交办。
+要开始做时，复制任务原文，粘贴到 Codex 或 Claude Code；也可以「复制并打开 Codex」，再由你选择会话发送。**标记「已交办」，访客才会离开。** 重启应用后，已保存的便签和原始等待时间仍在；本次运行中，也能撤销最近一次交办。
 
 <p align="center"><strong>⌃⌥⌘N</strong> 呼出输入框　→　写下想法　→　<strong>⌘↩</strong> 添加访客</p>
 
 普通回车换行，Esc 收起并保留本次运行中的草稿。应用留在菜单栏时，全局快捷键也能从其他应用呼出；应用内还保留 ⌘2 入口。
+
+## 飞书里的事，自己走到门口
+
+装上可选的[飞书待办监听](integrations/lark-todo-board/README.md)后，别人在飞书里交给你的事、你答应别人的事，会自己变成门外的访客；聊天里看到你办完了，访客就离开。这些访客的便签右上角有一块蓝色角标，待办面板里多一个「打开飞书」按钮，直接回到原消息。
+
+监听在后台运行，只读取飞书、不发消息；判断由你登录的 Claude 完成，会消耗额度。菜单里的「飞书待办监听」可以暂停、切换判断模型、看当天用量、设每日上限。手写的便签它不会动。
 
 ## 事情慢慢做，窗外照样有晴天
 
@@ -87,8 +119,6 @@
 
 同一个场景可以住进应用窗口、图标下方的动态桌面背景，以及真正的 macOS 系统屏保。关闭控制窗口后，应用留在菜单栏继续同步；完全退出时，分身进入离线休息。
 
-在「屏幕场景」中可以切换「原版小屋」和「海底工作站」。海底主题将房间和窗外分别映射到暖色珊瑚礁浅海（0–50 m）和蓝绿峡谷深海（50–130 m），沿用每块显示器的桌面和屏保场景选择。主窗口显示开放浅海。浅海默认显示三艘灰色任务潜水艇，活跃会话增加时最多显示六艘。使用同一海底场景的多块屏幕会错开动画，日期与时间显示在右上角的透明气泡里。分身可以漂浮、巡游、划水，也可以陪会转身和翻滚的小海豹玩。海中待办预览显示深海。海况和光照控制影响鱼群、悬浮颗粒、水纹和可见度，逾期待办会在水深标识中提示，海况可随机轮换或手动固定。
-
 ![双屏场景示例：左边庭院与访客，右边房间与任务屏幕](docs/images/dual-screen.png)
 
 <a id="start"></a>
@@ -101,10 +131,10 @@
 <summary><strong>从源码构建并打开应用</strong></summary>
 
 ```sh
-git clone https://github.com/Youlyu2/virtual-workplace.git
-cd virtual-workplace
+git clone https://github.com/Youlyu2/DewDesk.git
+cd DewDesk
 ./scripts/build.sh
-open build/虚拟工位.app
+open build/DewDesk.app
 ```
 
 尚未安装命令行工具时，先运行 `xcode-select --install`，按系统提示完成安装。
@@ -120,10 +150,10 @@ open build/虚拟工位.app
 
 ```sh
 ./scripts/install.sh
-open "$HOME/Applications/虚拟工位.app"
+open "$HOME/Applications/DewDesk.app"
 ```
 
-也可以打开构建出的 App，点击「安装屏保」。在系统设置的「墙纸 → 屏幕保护程序 → 其他」中选择 **VirtualWorkplace**，必要时展开「显示全部」。
+也可以打开构建出的 App，点击「安装屏保」。在系统设置的「墙纸 → 屏幕保护程序 → 其他」中选择 **DewDesk**，必要时展开「显示全部」。
 
 每块显示器的背景在应用「屏幕场景」中配置。更新后若仍显示旧画面，系统可能保留了旧屏保宿主；安装文件更新不等于运行版本已刷新，详见[屏保诊断说明](docs/SCREENSAVER.md)。设置里的小缩略图固定显示房间，访客显示在户外场景。
 
@@ -134,6 +164,17 @@ open "$HOME/Applications/虚拟工位.app"
 
 ```sh
 ./scripts/test.sh
+./scripts/test-claude-hooks.sh
+./scripts/test-claude-live.sh
+./scripts/test-claude-replies.sh
+./scripts/test-reply-queue-panel.sh
+./scripts/test-project-sync.sh
+./scripts/test-project-board.sh
+./scripts/test-side-panel.sh
+./scripts/test-workbench.sh
+./scripts/test-app-interaction.sh
+./scripts/diagnose-reply-flow.sh
+./scripts/test-claude-integration.sh
 ./scripts/test-pending-notes.sh
 ./scripts/test-pending-notes-panel.sh
 ./scripts/test-pending-visitor-sprites.sh
@@ -148,7 +189,7 @@ open "$HOME/Applications/虚拟工位.app"
 ./scripts/uninstall.sh
 ```
 
-卸载保留 `~/Library/Application Support/VirtualWorkplace/` 中的待办、配置和备份。
+如已接入 Claude Code，先在应用菜单移除接入，或执行 `python3 scripts/workplace-claude.py uninstall`，再卸载应用。卸载保留 `~/Library/Application Support/DewDesk/` 中的待办、配置和备份。
 
 </details>
 
@@ -156,11 +197,13 @@ open "$HOME/Applications/虚拟工位.app"
 
 ## 关于你的数据，以及这个原型的边界
 
-数据在本机处理，没有账号系统、照片上传或云同步。应用不读取 Codex 登录凭据，不执行任务或回答审批；全局快捷键只注册指定组合键，不记录通用键盘输入。
+数据在本机处理，没有账号系统、照片上传或云同步。应用不读取 Codex 或 Claude Code 登录凭据，不执行任务；只有你在刘海岛卡片上点了按钮（或工具在自动批准列表里）才会代你回答审批和提问；全局快捷键只注册指定组合键，不记录通用键盘输入。
 
 **会话标题、可见进展和便签会显示在桌面与屏保里。** 本机数据与共享快照是明文文件，使用时请按所处环境决定展示什么。读取范围与数据路径见[隐私说明](docs/PRIVACY.md)。
 
-Codex 实时接入目前是**实验性的桌面内部 IPC 兼容层**，不是官方稳定 hook，桌面更新后可能需要适配。远端会话沿用 Codex 桌面已有连接；独立 CLI 会话和任意云端作业不在当前范围。详细原理见[Codex 接入说明](docs/CODEX.md)。
+Codex 实时接入目前是**实验性的桌面内部 IPC 兼容层**，不是官方稳定 hook，桌面更新后可能需要适配。新版 Codex 桌面（2026 年 12 月起）已去掉这层 IPC，此时 DewDesk 自动改为只读读取 Codex 的会话日志：能看到在跑和刚做完，但看不到「等你确认」。远端会话沿用 Codex 桌面已有连接；独立 CLI 会话和任意云端作业不在当前范围。详细原理见[Codex 接入说明](docs/CODEX.md)。
+
+Claude hooks 只持久化简短标题、状态、工具名与时间；标题可能来自指令首行，因此仍可能带有任务内容。完整对话、工具参数与输出、思考正文和表单答案不写入记录。安装器保留其他工具设置，不解除 hooks 禁用策略；屏保只读共享快照，不运行 hooks 或模型。[Claude Code 数据范围](docs/CLAUDE_CODE.md)。
 
 当前是早期原型，尚不覆盖 Intel Mac、较早的 macOS，以及所有显示器和长期锁屏/睡眠唤醒组合。系统启用减少动态效果时，小屋也会安静下来。更多操作见[功能说明](docs/FEATURES.md)。
 

@@ -5,7 +5,7 @@ cd "$PROJECT_DIR"
 mkdir -p build/module-cache
 RENDER_SOURCES=()
 for source in Sources/Shared/*.swift; do
-  case "$source" in Sources/Shared/Codex*) continue ;; esac
+  case "$source" in Sources/Shared/Codex*|Sources/Shared/Claude*) continue ;; esac
   RENDER_SOURCES+=("$source")
 done
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -parse-as-library \

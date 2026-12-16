@@ -3,7 +3,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 MODEL_SOURCES=()
-while IFS= read -r source; do MODEL_SOURCES+=("$source"); done < <(rg --files Sources/Shared -g '*.swift' | sort | rg '/(Model|StateStore|PendingNote|PendingWeather)\.swift$')
+while IFS= read -r source; do MODEL_SOURCES+=("$source"); done < <(find Sources/Shared -type f -name '*.swift' | sort | grep -E '/(Model|StateStore|PendingNote|PendingWeather|AgentPuppet)\.swift$')
 if [ "${#MODEL_SOURCES[@]}" -eq 0 ]; then
     echo "Expected shared Model.swift and StateStore.swift." >&2
     exit 1
