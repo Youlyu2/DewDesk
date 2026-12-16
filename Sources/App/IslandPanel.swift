@@ -14,6 +14,9 @@ final class IslandViewModel: ObservableObject {
     @Published var flash: String?
     @Published var hooksMissing = false
     @Published var soundsOn = true
+    /// The tallest the expanded island may get on this screen; anything
+    /// longer scrolls inside it so the header and buttons stay on screen.
+    @Published var maxHeight: CGFloat = 640
     /// The expanded content's own height, reported by the view.
     var contentHeight: CGFloat = 0 { didSet { if abs(contentHeight - oldValue) > 0.5 { onContentHeight?() } } }
     var onContentHeight: (() -> Void)?
@@ -76,6 +79,11 @@ final class IslandPanelController {
 
     func hide() { panel.orderOut(nil) }
 
+    /// At most 640 pt, and never more than 70% of the screen below the menu bar.
+    static func maxHeight(on screen: NSScreen) -> CGFloat {
+        min(640, max(240, (screen.visibleFrame.height * 0.7).rounded(.down)))
+    }
+
     static func preferredScreen() -> NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
     }
@@ -98,7 +106,9 @@ final class IslandPanelController {
         let width = body + 2 * IslandShape.shoulder(expanded: model.expanded)
         // The view reports its height once laid out at the new width; until
         // then the panel keeps a generous size so nothing is cut off.
-        let height = model.expanded ? min(max(model.contentHeight, bar + 40), 720) : bar
+        let limit = Self.maxHeight(on: screen)
+        if model.maxHeight != limit { model.maxHeight = limit }
+        let height = model.expanded ? min(max(model.contentHeight, bar + 40), limit) : bar
         let frame = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height)
         guard frame != panel.frame else { return }
         if animated {
@@ -510,10 +520,14 @@ struct IslandExpandedView: View {
                         }.padding(.vertical, 10).padding(.horizontal, 6)
                     } else {
                         let limit = 6
-                        ForEach(model.sessions.prefix(limit)) { session in
-                            IslandSessionCard(session: session, now: model.now,
-                                              pending: model.requests.contains { $0.sessionKey == session.id })
-                                .onTapGesture { model.onOpen?(session) }
+                        IslandScrollArea(maxHeight: model.maxHeight - 90) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(model.sessions.prefix(limit)) { session in
+                                    IslandSessionCard(session: session, now: model.now,
+                                                      pending: model.requests.contains { $0.sessionKey == session.id })
+                                        .onTapGesture { model.onOpen?(session) }
+                                }
+                            }
                         }
                         if model.sessions.count > limit {
                             Text("还有 \(model.sessions.count - limit) 个会话").font(IslandStyle.mono(10.5)).foregroundColor(IslandStyle.dim)
@@ -561,6 +575,39 @@ struct IslandExpandedView: View {
         .frame(height: max(model.barHeight, 34))
         .padding(.horizontal, 4)
     }
+}
+
+/// Shows its content at its natural height up to `maxHeight`, and scrolls
+/// beyond that, so one long card can never push the island off the screen.
+struct IslandScrollArea<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: Content
+    @State private var natural: CGFloat = 0
+
+    init(maxHeight: CGFloat, @ViewBuilder content: () -> Content) {
+        self.maxHeight = max(80, maxHeight)
+        self.content = content()
+    }
+
+    var body: some View {
+        let scrolls = natural > maxHeight + 0.5
+        ScrollView(.vertical) {
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: IslandScrollHeightKey.self, value: proxy.size.height)
+                })
+        }
+        .scrollIndicators(scrolls ? .automatic : .never)
+        .scrollDisabled(!scrolls)
+        .frame(height: natural > 0 ? min(natural, maxHeight) : maxHeight)
+        .onPreferenceChange(IslandScrollHeightKey.self) { natural = $0 }
+    }
+}
+
+struct IslandScrollHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct IslandRoundButton: View {
@@ -759,10 +806,12 @@ struct IslandRequestCard: View {
                 IslandPill(text: "权限请求", color: IslandStyle.orange)
                 Text("\(IslandText.toolLabel(request.toolName)) \(verb)").font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
             }
-            VStack(alignment: .leading, spacing: 5) { preview }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 13).padding(.vertical, 11)
-                .background(IslandStyle.well.opacity(0.9), in: RoundedRectangle(cornerRadius: 9))
+            IslandScrollArea(maxHeight: model.maxHeight - 210) {
+                VStack(alignment: .leading, spacing: 5) { preview }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 13).padding(.vertical, 11)
+            }
+            .background(IslandStyle.well.opacity(0.9), in: RoundedRectangle(cornerRadius: 9))
             HStack(spacing: 10) {
                 Button(action: { model.onDecide?(request.id, .allowAlways) }) {
                     Text("本会话始终允许 \(IslandText.toolLabel(request.toolName))").underline()
@@ -818,7 +867,9 @@ struct IslandRequestCard: View {
     private func question(_ questions: [IslandQuestion]) -> some View {
         let instant = questions.count == 1 && !questions[0].multiSelect
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(questions.enumerated()), id: \.offset) { index, item in
+            IslandScrollArea(maxHeight: model.maxHeight - 160) {
+              VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(questions.enumerated()), id: \.offset) { index, item in
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("?").font(IslandStyle.mono(14, .heavy)).foregroundColor(IslandStyle.blue)
@@ -831,6 +882,8 @@ struct IslandRequestCard: View {
                     }
                     otherRow(index: index, instant: instant, question: item)
                 }
+                }
+              }
             }
             HStack(spacing: 10) {
                 Spacer()

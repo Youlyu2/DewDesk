@@ -18,6 +18,8 @@ final class IslandController {
     private var flashWork: DispatchWorkItem?
     private var hovering = false
     private var pinnedOpen = false
+    /// Watches for clicks in other apps while the island is open.
+    private var outsideClicks: Any?
     private var lastPrune = Date.distantPast
     private var menuItems: [NSMenuItem] = []
     private(set) var serverError: String?
@@ -254,10 +256,24 @@ final class IslandController {
         guard preferences.showsIsland, !panel.model.expanded else { return }
         panel.model.expanded = true
         panel.relayout()
+        watchOutsideClicks(true)
+    }
+
+    /// A click anywhere outside the open island folds it back into the bar.
+    /// A pending request stays there (the orange count) until it is answered.
+    private func watchOutsideClicks(_ on: Bool) {
+        if let monitor = outsideClicks { NSEvent.removeMonitor(monitor); outsideClicks = nil }
+        guard on else { return }
+        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self, self.panel.model.expanded else { return }
+            self.hoverWork?.cancel()
+            self.collapse()
+        }
     }
 
     func collapse() {
         pinnedOpen = false
+        watchOutsideClicks(false)
         guard panel.model.expanded else { return }
         panel.model.expanded = false
         panel.relayout()

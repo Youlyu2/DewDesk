@@ -144,6 +144,34 @@ enum IslandPanelTests {
         }
         expect(IslandMascot.phase(.idle, tick: 5) == 2 && IslandMascot.phase(.attention, tick: 7) == 1
                && IslandMascot.phase(.done, tick: 3) == 0, "each mood cycles through its own poses")
+        // A long AskUserQuestion (3 questions, long options) scrolls inside the
+        // island instead of growing past the screen and hiding 收起 / 提交.
+        let long = IslandStore()
+        let detail = String(repeating: "绑定分支、部署范围和需求关联都在这里说明，选项描述会换好几行。", count: 3)
+        let questions: [[String: Any]] = (1...3).map { n in
+            ["question": "第 \(n) 个问题：这次改造要怎么落地，选哪一个？", "header": "问题\(n)", "multiSelect": false,
+             "options": (1...4).map { ["label": "选项 \($0)", "description": detail] }]
+        }
+        long.apply(IslandEvent(json: ["hook_event_name": "PermissionRequest", "session_id": "panel-2", "cwd": "/tmp/panel-demo",
+                                      "tool_name": "AskUserQuestion", "tool_input": ["questions": questions]])!)
+        model.sessions = long.orderedSessions
+        model.requests = long.requests
+        model.contentHeight = 0
+        model.expanded = true
+        controller.show(on: NSScreen.screens.first)
+        spin(0.8)
+        controller.relayout(animated: false)
+        spin(0.4)
+        let limit = IslandPanelController.maxHeight(on: window.screen ?? NSScreen.screens[0])
+        expect(window.frame.height <= limit + 0.5, "tall question card stays within \(limit) pt (\(window.frame.height))")
+        expect(model.contentHeight <= limit + 0.5, "nothing is cut off: content \(model.contentHeight) ≤ \(limit)")
+        expect(window.frame.height > 300, "the card still gets room (\(window.frame.height))")
+        expect(abs(window.frame.maxY - (window.screen ?? NSScreen.screens[0]).frame.maxY) < 1, "tall panel still hangs from the top")
+        if let folder = ProcessInfo.processInfo.environment["ISLAND_SHOWCASE"] {
+            Self.capture(window, to: URL(fileURLWithPath: folder).appendingPathComponent("tall-question.png"))
+        }
+        controller.hide()
+
         if let folder = ProcessInfo.processInfo.environment["ISLAND_SHOWCASE"] { showcase(URL(fileURLWithPath: folder)) }
         print("IslandPanelTests passed \(checks) checks")
     }
